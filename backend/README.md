@@ -65,3 +65,64 @@ ledger.commitCorrection({
 
 HTTP, auth, Postgres, outbox, UI, voice. Those are Phase B onward. This package is
 what they must call — it is the deterministic authority, not a suggestion.
+
+---
+
+# Phase B — HTTP API
+
+`src/server.ts` exposes the kernel over REST. Hono + Postgres (`postgres` driver),
+zod validation, JWT access tokens with rotating refresh sessions.
+
+## Run
+
+```bash
+brew services start postgresql@17
+createdb khata_dev
+cd backend
+cp .env.example .env
+bun run dev        # applies migrations, listens on :8787
+```
+
+## Endpoints
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| GET | `/health` | — | liveness |
+| POST | `/auth/dev/login` | — | dev stub only; refused in production |
+| GET | `/auth/google/start` | — | returns Google authorization URL (needs credentials) |
+| GET | `/auth/google/callback` | — | exchanges code, issues session |
+| POST | `/auth/refresh` | — | rotates refresh token |
+| POST | `/auth/logout` | — | revokes refresh token |
+| GET/PATCH | `/me` | bearer | profile |
+| GET/POST | `/businesses` | bearer | list / create |
+| POST | `/businesses/:id/invitations` | bearer | single-use token, returned once |
+| POST | `/invitations/accept` | bearer | creates relationship + ledger |
+| GET | `/relationships` | bearer | both sides see their own |
+| GET | `/relationships/:id` | bearer | detail with `canWrite` |
+| POST | `/relationships/:id/disconnect` | bearer | revocation blocks writes |
+| GET | `/ledgers/:id/summary` | bearer | version + balance |
+| GET | `/ledgers/:id/events` | bearer | cursor pagination |
+| POST | `/ledgers/:id/commands` | owner | purchase / payment / settle_all |
+| POST | `/ledgers/:id/corrections` | owner | reversal + replacement |
+
+Money crosses the wire as **strings** of paise. Writes require an
+`Idempotency-Key` header (8–200 chars).
+
+## Security posture
+
+- Actor is always derived from the JWT; client ids are never trusted.
+- Non-participants get `404`, not `403`, so existence does not leak.
+- Customers are read-only for financial writes, enforced server-side.
+- Ledger row is locked (`FOR UPDATE`) for every commit; concurrent payments
+  cannot overdraw.
+- `AUTH_PROVIDER=dev` and the default JWT secret are refused when
+  `NODE_ENV=production`.
+
+## Tests
+
+```bash
+bun test     # 85 tests: domain, policy, auth, and real-Postgres integration
+```
+
+The integration suite uses `khata_test` and truncates between tests. It covers
+T06 (authorization) and T07 (idempotency, concurrency, pagination).

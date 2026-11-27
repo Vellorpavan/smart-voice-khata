@@ -1,120 +1,120 @@
 # Smart Voice Khata — project state
-Specification v0.1 | Status: PHASE A COMPLETE (ledger kernel) | Gate 0: APPROVED | Gate 1: DOMAIN PORTION PASSING
+Specification v0.1 | Status: PHASE B COMPLETE (API + Postgres) | Gate 0: APPROVED | Gate 1: DOMAIN + ACCESS PASSING | Gate 2: API PORTION PASSING
 
 ## Gate 0 — read-only preflight (2026-11-27)
 
-### Repository
-- No application code, no git repo, no package manifests before this phase. Contents were 11 spec docs + 7 design PNGs.
-- D01 has no existing stack to reconcile against; greenfield choice.
+### Toolchain evidence
+| Check | Result |
+|---|---|
+| macOS 26.2 arm64 | verified |
+| Node v24.13.1 / bun 1.4.4 | verified |
+| PostgreSQL 17.11 | installed, now running (`pg_isready` → accepting connections) |
+| Docker 29.10.0 | installed, daemon DOWN (not used) |
+| Flutter / Dart | NOT FOUND |
+| Xcode | Command Line Tools only — no iOS SDK, no simulators |
+| CocoaPods / Android SDK / adb / Android Studio | NOT FOUND |
+| Java | OpenJDK 25.0.2 LTS |
 
-### Toolchain evidence (commands actually run)
-| Check | Command | Result |
-|---|---|---|
-| OS | `sw_vers` | macOS 26.2, arm64 |
-| Node | `node -v` | v24.13.1 |
-| bun | `bun -v` | 1.4.4 |
-| PostgreSQL | `psql --version` / `pg_isready` | 17.11 installed; server down |
-| Docker | `docker --version` / `docker info` | 29.10.0 installed; daemon DOWN |
-| Flutter | `which flutter` | NOT FOUND |
-| Dart | `which dart` | NOT FOUND |
-| Xcode | `xcode-select -p` | /Library/Developer/CommandLineTools (CLT only, no iOS SDK/simulators) |
-| CocoaPods | `which pod` | NOT FOUND |
-| Android SDK | `ls ~/Library/Android/sdk` / `which adb` | NOT FOUND |
-| Android Studio | `ls /Applications` | not installed |
-| Java | `java -version` | OpenJDK 25.0.2 LTS |
-
-### Capability inventory — skills / agents / MCP
-- GStack skills installed: ~130 under `~/.claude/skills/` (`.gstack-owned`), incl. `spec`, `writing-plans`, `tdd`, `review`, `cso`, `qa`, `design-review`, `careful`, `freeze`.
-- ECC: `~/.claude/.opencode/plugins/ecc-hooks.ts`, `ecc-guide` skill.
-- MCP live: `blender`, `rea` — neither relevant here.
-- No dedicated agent definitions in `~/.config/opencode/agent` (empty); roles from agent-workflow.md are simulated.
+### Capability inventory
+- GStack ~130 skills under `~/.claude/skills/`; ECC hooks at `~/.claude/.opencode/plugins/ecc-hooks.ts`.
+- MCP live: `blender`, `rea` (not relevant here).
+- No dedicated agent definitions; roles simulated.
 
 ### Hard blocker (unchanged)
-- **No mobile build capability.** Flutter/Dart absent; no iOS SDK (CLT only); no Android SDK/adb/Studio; no CocoaPods. Gate 4 cannot start.
+- **No mobile build capability.** Gate 4 blocked until Flutter + Xcode + Android SDK + CocoaPods exist.
 
-## Decisions (Gate 0) — CONFIRMED by user 2026-11-27
-| ID | Decision | Confirmed choice |
+## Decisions (Gate 0) — CONFIRMED 2026-11-27
+| ID | Decision | Choice |
 |---|---|---|
 | D01 | Stack | Flutter + TypeScript + PostgreSQL |
-| D02 | OS/SDK/device matrix | BLOCKED until toolchains installed; `flutter doctor` evidence required |
-| D03 | Auth provider | **Google sign-in** (requires a Google Cloud OAuth client — not yet created) |
-| D04 | Voice provider | Deferred to Gate 3; adapter interface + manual path first |
-| D05 | Money policy | integer paise, INR, max 3 qty decimals, round-half-up per line, reject overpayment |
-| D06 | Offline/drafts | Server-scoped drafts for MVP |
-| D07 | UI palette | Adopt ui-design.md tokens |
-| D08 | Agent/skill usage | Serial execution; independent review of ledger/security |
-| D09 | Demo vs production | Local hackathon-grade build; no deploy, no live credentials |
+| D02 | Device matrix | BLOCKED |
+| D03 | Auth | Google sign-in (code path built; needs Google Cloud OAuth client) |
+| D04 | Voice provider | Deferred to Gate 3 |
+| D05 | Money policy | integer paise, INR, 3 qty decimals, round-half-up per line, reject overpayment |
+| D06 | Offline/drafts | server-scoped drafts |
+| D07 | UI palette | ui-design.md tokens |
+| D08 | Agents | serial; independent review of ledger/security |
+| D09 | Demo vs prod | local build; no deploy, no live credentials |
 
 ## Gate ledger
 | Gate | Status | Evidence |
 |---|---|---|
-| 0 | APPROVED | this section; user answers 2026-11-27 |
-| 1 | PARTIAL — domain kernel passing; API/auth/DB not started | see Phase A below |
-| 2–5 | Not run | — |
+| 0 | APPROVED | user answers 2026-11-27 |
+| 1 | PASSING (domain + access) | 85 tests, tsc clean |
+| 2 | PARTIAL — API slice passes; mobile client not built | integration tests + live curl flow |
+| 3–5 | Not run | — |
 
 ## Phase A — ledger domain kernel (2026-11-27)
+Pure TypeScript money authority. See `backend/src/ledger/`.
 
-### Scope
-Pure TypeScript package `backend/` — deterministic ledger authority only. No HTTP, no DB, no UI, no voice.
+- 53 domain tests initially; now part of the 85-test suite.
+- Reproduces the `ledger.md` fixture exactly (₹2,500 → ₹4,000 → ₹1,000 → ₹0).
+- Enforces: integer paise, gap-free sequence, idempotent commands, no negative
+  outstanding, reversal+replacement corrections, revision-bound drafts.
+
+## Phase B — HTTP API + PostgreSQL (2026-11-27)
 
 ### Changed files
-| File | Purpose |
+| Area | Files |
 |---|---|
-| `backend/package.json` | `@khata/ledger`, bun scripts |
-| `backend/tsconfig.json` | strict TS, noUncheckedIndexedAccess |
-| `backend/src/ledger/errors.ts` | typed `LedgerError` + stable codes |
-| `backend/src/ledger/money.ts` | paise/quantity parsing, Indian formatting, bounds |
-| `backend/src/ledger/calculate.ts` | round-half-up line totals, exact bigint |
-| `backend/src/ledger/canonical.ts` | canonical JSON + SHA-256 payload hash |
-| `backend/src/ledger/types.ts` | events, commands, results, correction input |
-| `backend/src/ledger/ledger.ts` | `Ledger`: commit, idempotency, replay, corrections |
-| `backend/src/ledger/draft.ts` | `PurchaseDraft`: revisions, confirmation binding |
-| `backend/src/ledger/index.ts` | public API surface |
-| `backend/scripts/demo.ts` | runnable fixture walkthrough |
-| `backend/tests/*.test.ts` | 7 files, 53 tests |
-| `backend/bun.lock` | lockfile (dev deps only: typescript, @types/bun) |
+| Schema | `backend/migrations/001_init.sql` |
+| Config | `backend/src/config.ts`, `backend/.env.example` |
+| DB | `backend/src/db/client.ts`, `db/migrate.ts`, `scripts/migrate.ts` |
+| Auth | `auth/tokens.ts`, `auth/provider.ts`, `auth/google.ts` |
+| Policy | `policy/access.ts` (pure) |
+| Data | `data/users.ts`, `sessions.ts`, `businesses.ts`, `relationships.ts`, `ledger.ts` |
+| HTTP | `http/app.ts`, `http/errors.ts`, `http/middleware.ts`, `http/access.ts`, `http/serialize.ts`, `http/routes/{auth,me,businesses,relationships,ledgers}.ts` |
+| Entry | `backend/src/server.ts` |
+| Tests | `tests/policy.test.ts`, `tests/auth.test.ts`, `tests/api.integration.test.ts` |
 
 ### Commands and exit statuses
 | Command | Result |
 |---|---|
-| `cd backend && bun install` | exit 0 — 5 packages (dev only) |
-| `cd backend && bun test` | exit 0 — **53 pass, 0 fail, 966 expect() calls, 7 files** |
-| `cd backend && ./node_modules/.bin/tsc --noEmit` | exit 0 — no type errors |
-| `cd backend && bun run scripts/demo.ts` | exit 0 — fixture reproduces ₹2,500 → ₹4,000 → ₹1,000 → ₹0; all rejections fire |
+| `brew services start postgresql@17` | started; `pg_isready` accepting |
+| `createdb khata_dev` / `createdb khata_test` | exit 0 |
+| `bun add hono postgres zod jose` | exit 0 — 4 deps |
+| `cd backend && ./node_modules/.bin/tsc --noEmit` | exit 0 |
+| `cd backend && bun test` | exit 0 — **85 pass, 0 fail, 1113 expect() calls, 10 files** |
+| `bun run src/server.ts` | applied `001_init.sql`; listening :8787 |
+| live curl flow | health 200; owner purchase 201; customer write 403; both summaries `250000` |
 
-### Requirement coverage (domain portion only)
+### Requirement coverage (API portion)
 | Req | Covered by | Honest limit |
 |---|---|---|
-| R06 | `Ledger`, `Ledger.replay`; fixture test asserts identical event ids/balance across two views | No shared server yet — both views are in-process |
-| R08 | `computeLineTotal`, `PurchaseDraft.totalPaise`; multi-line purchases | Voice extraction not built |
-| R09 | `PurchaseDraft.updateRate` bumps revision, invalidates confirmation | No UI/voice input |
-| R10 | payment command with cash/phonepe/bank_transfer/other + optional reference | Method is owner-reported, not provider-verified (as specified) |
-| R11 | `settle_all` rejects `SETTLEMENT_MISMATCH`, `ZERO_SETTLEMENT` | — |
-| R12 | event model carries product/qty/rate/effective+recorded time/signed delta | Timeline UI not built |
-| R13 | `balancePaise` recomputed from deltas | No pinned UI |
-| R14 | `commitCorrection`: reversal + replacement, `ALREADY_REVERSED`, `CANNOT_REVERSE_REVERSAL` | DB atomicity not yet exercised |
-| R21 | `formatPaise` Indian grouping; both timestamps on every event | — |
+| R02 | JWT access + rotating refresh sessions, logout/revocation | Google path unexercised (no credentials) |
+| R03 | `GET/PATCH /me` with display name + language | visibility controls not implemented |
+| R04 | single-use hashed invitation token, explicit acceptance, duplicate 409, disconnect | QR encoding not built; phone lookup not built |
+| R05 | owner lists relationships; customer lists own | search not built |
+| R06 | one ledger per relationship (unique constraint), shared event stream | realtime not built |
+| R10 | payment command with method + reference | method owner-reported, not verified |
+| R11 | settle_all mismatch/zero rejected | — |
+| R14 | correction endpoint, reversal+replacement, history preserved | — |
+| R18 | server-side actor derivation, 404 for non-participants, customer write 403, `FOR UPDATE` commits, audit columns | RLS not enabled; independent security review pending |
+| R22 | idempotency replay, duplicate-key conflict, concurrent overdraw prevented | client retry UX not built |
 
 ### Tests mapped to acceptance cases
-- T02 (preview ₹2,000 → correction ₹2,500 → confirm once) — `fixture.test.ts`, `draft.test.ts`
-- T03 (stale revision refused, contradictory correction blocked) — `draft.test.ts`, `corrections.test.ts`
-- T04 (₹4,000 → ₹1,000 → ₹0; overpayment rejected; "clear all" mismatch) — `fixture.test.ts`, `ledger.test.ts`
-- T05 (reversal links, history preserved, duplicate reversal blocked, negative balance blocked) — `corrections.test.ts`
-- T07 (idempotent replay; same key different body rejected) — `ledger.test.ts`, `property.test.ts`
+- T06 — `api.integration.test.ts` "authorization": customer 403, stranger 404, revocation blocks writes, history readable.
+- T07 — "idempotency and concurrency": replay, changed-body 409, concurrent payments one 201/one 422, balance stays correct, missing key 422.
+- T02/T04/T05 domain — existing fixture/corrections tests.
+- Pagination — sequence-cursor pages stable.
 
-### Design choices recorded (not in spec, chosen here)
-- Money/quantity held as `bigint`; never `number`/float.
-- Bounds: qty ≤ 1,000,000.000; unit price ≤ ₹1,00,00,000; event total ≤ ₹1,00,00,00,000. Adjustable at Gate 1 review.
-- Effective timestamps must carry an explicit UTC offset; no implicit timezone.
-- Units are a closed allow-list (`UNITS` in types.ts) — unknown units rejected, not coerced.
-- Idempotency hash stored on each event so `replay()` can rebuild the command index.
+### Design choices recorded
+- Money over the wire is a **string of paise**; never a JSON number.
+- Idempotency key = command id; unique `(ledger_id, actor_id, idempotency_key)`.
+- Commit path loads the ledger's events inside a `FOR UPDATE` transaction and
+  replays the tested kernel, then inserts only new events. Correct but O(events)
+  per commit; optimisation deferred with a note.
+- Invitation tokens are returned once; only SHA-256 hashes are stored.
+- Non-participants receive 404 (no existence leak).
+- `AUTH_PROVIDER=dev` and the default JWT secret throw at startup in production.
 
 ## Open blockers / next decisions
-1. **Mobile toolchain** — install Flutter + full Xcode + Android SDK + CocoaPods before Phase C. Needs user go-ahead (large download).
-2. **Google OAuth** — needs a Google Cloud project + OAuth client IDs (web/Android/iOS). User must create or authorize me to guide them.
-3. **Postgres** — server is installed but not running; start `postgresql@17` before Phase B.
-4. **Git** — no repository yet. Recommend `git init` + first commit before Phase B so slices are reviewable.
-5. **Voice provider** — unresolved until Gate 3 benchmark.
+1. **Mobile toolchain** — Flutter + full Xcode + Android SDK + CocoaPods. Needs go-ahead (large download).
+2. **Google OAuth** — create a Google Cloud project + OAuth client IDs (web/Android/iOS). Until then the dev stub is the only working login.
+3. **Voice provider** — unresolved until Gate 3 benchmark with Telugu/English samples.
+4. **QR connection** — invitation token exists; QR encoding/scanning not built.
+5. **Realtime** — outbox is written but no publisher/subscriber yet.
+6. **Drafts API** — `PurchaseDraft` exists in the kernel but has no HTTP endpoints yet.
 
 ## Update template
 Date/commit:
