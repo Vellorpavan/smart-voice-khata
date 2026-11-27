@@ -1,0 +1,16 @@
+{
+  "name": "@khata/ledger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic ledger kernel for Smart Voice Khata (integer paise, event-sourced)",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "demo": "bun run scripts/demo.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.0",
+    "typescript": "^5.9.0"
+  }
+}

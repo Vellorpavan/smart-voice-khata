@@ -1,0 +1,37 @@
+# dependencies
+node_modules/
+.bun/
+
+# build output
+dist/
+build/
+*.tsbuildinfo
+
+# env and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.keystore
+
+# local data
+*.sqlite
+*.sqlite3
+*.db
+
+# logs
+*.log
+logs/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# test / tooling artifacts
+coverage/
+.gstack/
