@@ -1,5 +1,41 @@
 # Smart Voice Khata
-**Specification v0.1 — proposed baseline, not implemented**
+
+A deterministic, shared credit ledger for Indian business owners and their
+customers. Voice-first is the goal; the ledger is the foundation.
+
+## What exists today
+
+| Piece | State |
+|---|---|
+| Ledger kernel (TypeScript) | Implemented, 112 tests |
+| HTTP API + PostgreSQL | Implemented, real-Postgres integration tests |
+| Google sign-in | Implemented, credentials wired; browser consent not yet performed by a human |
+| End-to-end walkthrough over live HTTP | 17 steps, all passing |
+| Browser demo (GitHub Pages) | Live, 13 checks in headless Chrome |
+| Flutter mobile app | Not started — toolchain not installed |
+| Voice input | Not started — provider not selected |
+
+**Try the demo:** https://vellorpavan.github.io/smart-voice-khata/
+
+The demo runs the real ledger kernel in your browser. Same money rules, same
+rejections, same reversal-and-replacement corrections as the server. It is
+single-device with no login — it is a demonstration of the ledger, not the
+multi-user product.
+
+```bash
+cd backend
+bun install
+bun test           # 112 tests
+bun run demo:flow  # 17-step product walkthrough over live HTTP
+bun run demo:build # rebuild docs/ for Pages
+bun run demo:verify# 13 checks in headless Chrome
+```
+
+See `STATE.md` for the gate ledger and the current blockers.
+
+---
+
+## Specification v0.1 — proposed baseline
 
 ## Vision
 Make business accounting as simple as speaking naturally in your own language.

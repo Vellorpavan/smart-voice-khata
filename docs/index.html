@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Smart Voice Khata — demo</title>
+<meta name="description" content="A deterministic shared credit ledger. Runs entirely in your browser.">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">₹</span>
+    <div class="brand-text">
+      <span class="biz">Sri Lakshmi Rice Mill</span>
+      <span class="sub">Shared khata with Ravi Kumar</span>
+    </div>
+  </div>
+  <span class="badge">demo</span>
+</header>
+
+<main>
+  <section class="balance" aria-live="polite">
+    <p class="balance-label">Outstanding</p>
+    <p class="balance-amount" id="balance">₹0.00</p>
+    <p class="balance-status" id="balance-status">All settled</p>
+    <p class="balance-meta" id="balance-meta">0 entries</p>
+  </section>
+
+  <div class="tabs" role="tablist" aria-label="Entry type">
+    <button type="button" role="tab" id="tab-purchase" aria-selected="true" aria-controls="panel-purchase" class="tab is-active">Purchase</button>
+    <button type="button" role="tab" id="tab-payment" aria-selected="false" aria-controls="panel-payment" class="tab">Payment</button>
+  </div>
+
+  <form id="panel-purchase" class="panel" role="tabpanel" aria-labelledby="tab-purchase" novalidate>
+    <div class="field">
+      <label for="p-desc">Item</label>
+      <input id="p-desc" name="desc" value="Rice bags" autocomplete="off" required>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="p-qty">Quantity</label>
+        <input id="p-qty" name="qty" inputmode="decimal" value="10" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <label for="p-unit">Unit</label>
+        <select id="p-unit" name="unit"></select>
+      </div>
+    </div>
+    <div class="field">
+      <label for="p-rate">Rate per unit <span class="hint">₹</span></label>
+      <input id="p-rate" name="rate" inputmode="decimal" value="250" autocomplete="off" required>
+    </div>
+    <p class="preview">Line total <strong id="p-total">₹2,500.00</strong></p>
+    <button type="submit" class="primary">Record purchase</button>
+  </form>
+
+  <form id="panel-payment" class="panel" role="tabpanel" aria-labelledby="tab-payment" hidden novalidate>
+    <div class="field">
+      <label for="pay-amount">Amount <span class="hint">₹</span></label>
+      <input id="pay-amount" name="amount" inputmode="decimal" placeholder="0" autocomplete="off" required>
+    </div>
+    <div class="field">
+      <label for="pay-method">Method</label>
+      <select id="pay-method" name="method"></select>
+    </div>
+    <div class="field">
+      <label for="pay-ref">Reference <span class="hint">optional</span></label>
+      <input id="pay-ref" name="ref" placeholder="UPI reference or receipt no." autocomplete="off">
+    </div>
+    <div class="actions">
+      <button type="submit" class="primary">Record payment</button>
+      <button type="button" class="ghost" id="settle-all">Clear all</button>
+    </div>
+  </form>
+
+  <section class="history">
+    <div class="history-head">
+      <h2>History</h2>
+      <div class="history-tools">
+        <button type="button" class="link" id="load-example">Load example</button>
+        <button type="button" class="link danger" id="reset">Reset</button>
+      </div>
+    </div>
+    <p class="empty" id="empty">No entries yet. Record a purchase to begin.</p>
+    <ol class="events" id="events"></ol>
+  </section>
+
+  <p class="footnote">
+    Every amount is an integer number of paise, computed by the same ledger kernel
+    that runs on the server. Nothing is ever edited: a correction reverses the
+    original and records a replacement. Data stays in this browser.
+  </p>
+</main>
+
+<dialog id="correct-dialog" class="dialog">
+  <form id="correct-form" method="dialog">
+    <h3>Correct this entry</h3>
+    <p class="muted" id="correct-summary"></p>
+    <div class="field">
+      <label for="c-value" id="correct-label">New rate per unit <span class="hint">₹</span></label>
+      <input id="c-value" inputmode="decimal" required>
+    </div>
+    <div class="field">
+      <label for="c-reason">Reason</label>
+      <input id="c-reason" value="Rate entered incorrectly" required>
+    </div>
+    <p class="muted small">The original stays in history. A reversal and a replacement are recorded.</p>
+    <div class="actions">
+      <button type="button" class="ghost" id="correct-cancel">Cancel</button>
+      <button type="submit" class="primary" id="correct-submit">Apply correction</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="./main.js"></script>
+</body>
+</html>

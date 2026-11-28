@@ -35,3 +35,4 @@ logs/
 # test / tooling artifacts
 coverage/
 .gstack/
+.demo-build/

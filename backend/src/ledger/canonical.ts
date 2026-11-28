@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "./sha256";
 
 /**
  * Deterministic canonical JSON used for idempotency hashing.
@@ -28,5 +28,5 @@ export function canonicalize(value: unknown): string {
 }
 
 export function hashPayload(payload: unknown): string {
-  return createHash("sha256").update(canonicalize(payload)).digest("hex");
+  return sha256Hex(canonicalize(payload));
 }
