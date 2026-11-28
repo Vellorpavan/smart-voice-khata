@@ -55,6 +55,19 @@ credentials.
 2. **Create credentials → OAuth client ID**
 3. Application type: **Web application**
 4. Name: `Khata local dev`
+
+> ⚠️ **There are two URI boxes and they take different things.** Putting the
+> callback path in the first one produces
+> *"Invalid Origin: URIs must not contain a path or end with /"*.
+>
+> | Box | Needs | Our value |
+> |---|---|---|
+> | **Authorized JavaScript origins** | bare origin — no path, no trailing slash | **leave empty** (not needed: our exchange is server-side) |
+> | **Authorized redirect URIs** | full path | `http://localhost:8787/auth/google/callback` |
+>
+> If the console insists on an origin, enter `http://localhost:8787` — that is
+> `scheme://host:port` and nothing more.
+
 5. Under **Authorized redirect URIs**, click **Add URI** and paste exactly:
 
    ```
@@ -185,6 +198,7 @@ Two separate one-time values are used on purpose:
 
 | Symptom | Cause |
 |---|---|
+| *"Invalid Origin: URIs must not contain a path or end with /"* | The callback URL was pasted into **Authorized JavaScript origins**. Put the bare origin there (or leave it empty) and the full path in **Authorized redirect URIs**. |
 | `redirect_uri_mismatch` | The URI in Google Cloud differs from `GOOGLE_REDIRECT_URI`. Compare exactly. |
 | `invalid_client` | Client id/secret pair is wrong, or the client is not type *Web application*. |
 | `access_denied` | The account is not in **Test users** on the consent screen. |

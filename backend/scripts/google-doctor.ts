@@ -99,6 +99,18 @@ try {
       "Google only allows http for localhost; use https elsewhere",
     );
   }
+  if (redirectUri.endsWith("/")) {
+    warn(
+      "Redirect URI ends with a slash",
+      "Google matches it exactly; drop the trailing slash",
+    );
+  }
+  if (parsedRedirect.hostname === "127.0.0.1") {
+    warn(
+      "Redirect URI uses 127.0.0.1",
+      "it must match Google Cloud exactly; localhost and 127.0.0.1 are different entries",
+    );
+  }
 } catch {
   fail("GOOGLE_REDIRECT_URI is not a valid URL");
 }
