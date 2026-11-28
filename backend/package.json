@@ -12,7 +12,8 @@
     "start": "bun run src/server.ts",
     "migrate": "bun run scripts/migrate.ts",
     "doctor": "bun run scripts/google-doctor.ts",
-    "demo:google": "bun run scripts/google-flow-demo.ts"
+    "demo:google": "bun run scripts/google-flow-demo.ts",
+    "demo:flow": "bun run scripts/walkthrough.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.2.0",

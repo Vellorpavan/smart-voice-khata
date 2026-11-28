@@ -8,9 +8,10 @@ Every amount is integer paise held in a `bigint`; no float ever touches a total.
 ```bash
 cd backend
 bun install
-bun test          # 53 tests
+bun test          # 105 tests
 bun run typecheck # tsc --noEmit
 bun run demo      # the ledger.md fixture, printed
+bun run demo:flow # 17-step product walkthrough over live HTTP
 ```
 
 ## What it guarantees
@@ -122,8 +123,15 @@ Money crosses the wire as **strings** of paise. Writes require an
 ## Tests
 
 ```bash
-bun test     # 104 tests: domain, policy, auth, Google flow, real-Postgres integration
+bun test          # 105 tests: domain, policy, auth, Google flow, real-Postgres integration
+bun run demo:flow # 17-step product walkthrough over live HTTP
 ```
+
+`demo:flow` boots the API on `:8898` against `khata_test` with the dev login
+stub and drives the whole story: sign-in, invitation, shared ledger, purchases,
+payment, authorization, overpayment refusal, settlement mismatch, idempotent
+retry, conflicting retry, correction, and stranger access. Every step asserts a
+real HTTP status; it exits non-zero if any step fails.
 
 The integration suite uses `khata_test` and truncates between tests. It covers
 T06 (authorization) and T07 (idempotency, concurrency, pagination).
