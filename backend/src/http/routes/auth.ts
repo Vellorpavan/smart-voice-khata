@@ -22,6 +22,7 @@ import {
   rotateSession,
 } from "../../data/sessions";
 import { toPublicUser, upsertIdentity } from "../../data/users";
+import { renderDevCallbackPage } from "../devCallbackPage";
 import { HttpError, parseBody } from "../errors";
 import type { AppDeps, AppEnv } from "../types";
 
@@ -198,6 +199,15 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
     }
     const tokens = await issueSession(userId);
     return c.json(tokens);
+  });
+
+  /**
+   * Development-only landing page that redeems the handoff code in the browser,
+   * so the flow can be verified without a mobile client. Not served in production.
+   */
+  app.get("/callback", (c) => {
+    if (config.env === "production") throw new HttpError(404, "NOT_FOUND");
+    return c.html(renderDevCallbackPage());
   });
 
   app.post("/refresh", async (c) => {

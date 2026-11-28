@@ -257,6 +257,18 @@ describe("google callback", () => {
   });
 });
 
+describe("dev callback page", () => {
+  test("is served outside production", async () => {
+    const response = await app.request("/auth/callback?code=anything", { redirect: "manual" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/html");
+    const html = await response.text();
+    expect(html).toContain("/auth/exchange");
+    // The code must be read in the browser, never interpolated into markup.
+    expect(html).not.toContain("code=anything");
+  });
+});
+
 describe("code exchange", () => {
   test("exchanges a handoff code for working tokens", async () => {
     const { code } = await signInWithGoogle();
