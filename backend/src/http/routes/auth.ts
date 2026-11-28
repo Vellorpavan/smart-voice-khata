@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { GoogleAuthProvider } from "../../auth/google";
+import type { AuthProvider } from "../../auth/provider";
 import {
   createOpaqueToken,
   createRefreshToken,
@@ -8,6 +9,12 @@ import {
   issueAccessToken,
   pkceChallenge,
 } from "../../auth/tokens";
+import {
+  createLoginCode,
+  consumeLoginCode,
+  LOGIN_CODE_TTL_MS,
+  purgeExpiredLoginCodes,
+} from "../../data/loginCodes";
 import {
   createSession,
   findSessionByHash,
@@ -24,14 +31,22 @@ const devLoginSchema = z.object({
 });
 
 const refreshSchema = z.object({ refreshToken: z.string().min(20).max(200) });
+const exchangeSchema = z.object({ code: z.string().min(16).max(200) });
 
 export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const { db, config } = deps;
 
-  function googleProvider(): GoogleAuthProvider {
+  function googleProvider(): AuthProvider {
+    const injected = deps.providers?.google;
+    if (injected) return injected;
+
     if (config.authProvider !== "google" || !config.google.clientId || !config.google.clientSecret) {
-      throw new HttpError(503, "GOOGLE_NOT_CONFIGURED", "Google sign-in is not configured.");
+      throw new HttpError(
+        503,
+        "GOOGLE_NOT_CONFIGURED",
+        "Google sign-in is not configured. Set AUTH_PROVIDER=google and the GOOGLE_* credentials.",
+      );
     }
     return new GoogleAuthProvider({
       clientId: config.google.clientId,
@@ -71,41 +86,118 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ ...tokens, user: toPublicUser(user) });
   });
 
+  /**
+   * Starts the Google authorization-code + PKCE flow.
+   *
+   * Browser default: 302 to Google.
+   * `?mode=json`: returns the URL instead, for tools and tests.
+   */
   app.get("/google/start", async (c) => {
     const provider = googleProvider();
+    await purgeExpiredLoginCodes(db);
+    await db`DELETE FROM oauth_states WHERE expires_at < now() - interval '1 hour'`;
+
     const state = createOpaqueToken();
     const verifier = createOpaqueToken();
     await db`
       INSERT INTO oauth_states (state, code_verifier, expires_at)
       VALUES (${state}, ${verifier}, now() + interval '10 minutes')
     `;
-    return c.json({
-      authorizationUrl: provider.buildAuthorizationUrl({
-        state,
-        codeChallenge: pkceChallenge(verifier),
-      }),
+
+    const authorizationUrl = provider.buildAuthorizationUrl({
+      state,
+      codeChallenge: pkceChallenge(verifier),
     });
+
+    if (c.req.query("mode") === "json") {
+      return c.json({ authorizationUrl });
+    }
+    return c.redirect(authorizationUrl, 302);
   });
 
+  /**
+   * Google redirects here. On success we mint a session, then hand the browser
+   * a 60-second single-use code and redirect to the app. Tokens never appear in
+   * a URL.
+   */
   app.get("/google/callback", async (c) => {
     const provider = googleProvider();
     const code = c.req.query("code");
     const state = c.req.query("state");
-    if (!code || !state) throw new HttpError(422, "INVALID_CALLBACK", "code and state are required.");
 
-    const rows = await db<{ code_verifier: string; expires_at: Date }[]>`
-      SELECT code_verifier, expires_at FROM oauth_states WHERE state = ${state}
-    `;
-    const stored = rows[0];
-    if (!stored || new Date(stored.expires_at).getTime() < Date.now()) {
-      throw new HttpError(400, "INVALID_STATE", "This sign-in attempt has expired. Start again.");
+    // Google reports user-side failures (consent denied) as query params.
+    const oauthError = c.req.query("error");
+    if (oauthError) {
+      throw new HttpError(
+        400,
+        "GOOGLE_CONSENT_FAILED",
+        c.req.query("error_description") ?? oauthError,
+      );
     }
-    await db`DELETE FROM oauth_states WHERE state = ${state}`;
+
+    if (!code || !state) {
+      throw new HttpError(422, "INVALID_CALLBACK", "code and state are required.");
+    }
+
+    // Atomic single-use consumption: DELETE ... RETURNING cannot be replayed.
+    const stateRows = await db<{ code_verifier: string; expires_at: Date }[]>`
+      DELETE FROM oauth_states
+      WHERE state = ${state}
+        AND expires_at > now()
+      RETURNING code_verifier, expires_at
+    `;
+    const stored = stateRows[0];
+    if (!stored) {
+      throw new HttpError(
+        400,
+        "INVALID_STATE",
+        "This sign-in attempt is unknown, already used, or expired. Start again.",
+      );
+    }
 
     const identity = await provider.exchange({ code, codeVerifier: stored.code_verifier });
+
+    // An unverified Google email cannot be trusted as an identity claim.
+    if (identity.provider === "google" && !identity.emailVerified) {
+      throw new HttpError(
+        403,
+        "EMAIL_NOT_VERIFIED",
+        "Your Google account's email address is not verified.",
+      );
+    }
+
     const user = await upsertIdentity(db, identity);
-    const tokens = await issueSession(user.id);
-    return c.json({ ...tokens, user: toPublicUser(user) });
+    await issueSession(user.id);
+
+    const raw = createOpaqueToken();
+    await createLoginCode(
+      db,
+      user.id,
+      hashToken(raw),
+      new Date(Date.now() + LOGIN_CODE_TTL_MS),
+    );
+
+    const target = new URL("/auth/callback", config.appOrigin);
+    target.searchParams.set("code", raw);
+    return c.redirect(target.toString(), 302);
+  });
+
+  /**
+   * Redeems the one-time handoff code from the redirect for real tokens.
+   * POST body, never a URL, so the code cannot be replayed from history.
+   */
+  app.post("/exchange", async (c) => {
+    const { code } = parseBody(exchangeSchema, await c.req.json());
+    const userId = await consumeLoginCode(db, hashToken(code));
+    if (!userId) {
+      throw new HttpError(
+        410,
+        "LOGIN_CODE_INVALID",
+        "This sign-in code is invalid, already used, or expired. Start again.",
+      );
+    }
+    const tokens = await issueSession(userId);
+    return c.json(tokens);
   });
 
   app.post("/refresh", async (c) => {

@@ -1,5 +1,5 @@
 # Smart Voice Khata — project state
-Specification v0.1 | Status: PHASE B COMPLETE (API + Postgres) | Gate 0: APPROVED | Gate 1: DOMAIN + ACCESS PASSING | Gate 2: API PORTION PASSING
+Specification v0.1 | Status: PHASE B+ COMPLETE (API, Postgres, Google sign-in) | Gate 0: APPROVED | Gate 1: DOMAIN + ACCESS PASSING | Gate 2: API PORTION PASSING | Gate 3: GOOGLE FLOW IMPLEMENTED, AWAITING CREDENTIALS
 
 ## Gate 0 — read-only preflight (2026-11-27)
 
@@ -8,11 +8,12 @@ Specification v0.1 | Status: PHASE B COMPLETE (API + Postgres) | Gate 0: APPROVE
 |---|---|
 | macOS 26.2 arm64 | verified |
 | Node v24.13.1 / bun 1.4.4 | verified |
-| PostgreSQL 17.11 | installed, now running (`pg_isready` → accepting connections) |
+| PostgreSQL 17.11 | installed and running (`pg_isready` → accepting connections) |
 | Docker 29.10.0 | installed, daemon DOWN (not used) |
 | Flutter / Dart | NOT FOUND |
 | Xcode | Command Line Tools only — no iOS SDK, no simulators |
 | CocoaPods / Android SDK / adb / Android Studio | NOT FOUND |
+| gcloud CLI | NOT FOUND |
 | Java | OpenJDK 25.0.2 LTS |
 
 ### Capability inventory
@@ -28,7 +29,7 @@ Specification v0.1 | Status: PHASE B COMPLETE (API + Postgres) | Gate 0: APPROVE
 |---|---|---|
 | D01 | Stack | Flutter + TypeScript + PostgreSQL |
 | D02 | Device matrix | BLOCKED |
-| D03 | Auth | Google sign-in (code path built; needs Google Cloud OAuth client) |
+| D03 | Auth | Google sign-in — **implemented and tested; needs OAuth client credentials** |
 | D04 | Voice provider | Deferred to Gate 3 |
 | D05 | Money policy | integer paise, INR, 3 qty decimals, round-half-up per line, reject overpayment |
 | D06 | Offline/drafts | server-scoped drafts |
@@ -40,81 +41,89 @@ Specification v0.1 | Status: PHASE B COMPLETE (API + Postgres) | Gate 0: APPROVE
 | Gate | Status | Evidence |
 |---|---|---|
 | 0 | APPROVED | user answers 2026-11-27 |
-| 1 | PASSING (domain + access) | 85 tests, tsc clean |
+| 1 | PASSING (domain + access) | 104 tests, tsc clean |
 | 2 | PARTIAL — API slice passes; mobile client not built | integration tests + live curl flow |
-| 3–5 | Not run | — |
+| 3 | PARTIAL — Google flow proven end-to-end with a stand-in; real Google exchange unrun | `demo:google` output; needs credentials |
+| 4–5 | Not run | — |
 
 ## Phase A — ledger domain kernel (2026-11-27)
 Pure TypeScript money authority. See `backend/src/ledger/`.
-
-- 53 domain tests initially; now part of the 85-test suite.
-- Reproduces the `ledger.md` fixture exactly (₹2,500 → ₹4,000 → ₹1,000 → ₹0).
-- Enforces: integer paise, gap-free sequence, idempotent commands, no negative
-  outstanding, reversal+replacement corrections, revision-bound drafts.
+Reproduces the `ledger.md` fixture exactly (₹2,500 → ₹4,000 → ₹1,000 → ₹0).
+Enforces integer paise, gap-free sequence, idempotent commands, no negative
+outstanding, reversal+replacement corrections, revision-bound drafts.
 
 ## Phase B — HTTP API + PostgreSQL (2026-11-27)
+Hono + `postgres` driver, zod validation, JWT access tokens with rotating
+refresh sessions, pure authorization policy, cursor-paginated events, outbox rows.
+
+Key properties: actor always derived from the JWT; non-participants get 404;
+customers are read-only for money; every commit takes `SELECT … FOR UPDATE` on
+the ledger row and replays the tested kernel before inserting.
+
+## Phase B+ — real Google sign-in (2026-11-28)
 
 ### Changed files
-| Area | Files |
+| File | Purpose |
 |---|---|
-| Schema | `backend/migrations/001_init.sql` |
-| Config | `backend/src/config.ts`, `backend/.env.example` |
-| DB | `backend/src/db/client.ts`, `db/migrate.ts`, `scripts/migrate.ts` |
-| Auth | `auth/tokens.ts`, `auth/provider.ts`, `auth/google.ts` |
-| Policy | `policy/access.ts` (pure) |
-| Data | `data/users.ts`, `sessions.ts`, `businesses.ts`, `relationships.ts`, `ledger.ts` |
-| HTTP | `http/app.ts`, `http/errors.ts`, `http/middleware.ts`, `http/access.ts`, `http/serialize.ts`, `http/routes/{auth,me,businesses,relationships,ledgers}.ts` |
-| Entry | `backend/src/server.ts` |
-| Tests | `tests/policy.test.ts`, `tests/auth.test.ts`, `tests/api.integration.test.ts` |
+| `backend/migrations/002_login_codes.sql` | one-time browser→app handoff codes |
+| `backend/src/data/loginCodes.ts` | create/consume/purge, atomic single use |
+| `backend/src/http/types.ts` | `AppDeps.providers` injection point |
+| `backend/src/http/routes/auth.ts` | rewritten: 302 start, callback, `/auth/exchange`, unverified-email guard |
+| `backend/src/http/app.ts` | no 5xx logging in test env |
+| `backend/tests/google-signin.test.ts` | 19 tests, deterministic fake provider |
+| `backend/tests/api.integration.test.ts` | truncate list includes `login_codes` |
+| `backend/scripts/google-doctor.ts` | readiness check, exits non-zero on blockers |
+| `backend/scripts/google-flow-demo.ts` | live HTTP walkthrough with a fake Google |
+| `backend/docs/google-signin.md` | exact Google Cloud console steps |
+| `backend/README.md`, `backend/.env.example`, `backend/package.json` | docs + scripts |
 
 ### Commands and exit statuses
 | Command | Result |
 |---|---|
-| `brew services start postgresql@17` | started; `pg_isready` accepting |
-| `createdb khata_dev` / `createdb khata_test` | exit 0 |
-| `bun add hono postgres zod jose` | exit 0 — 4 deps |
 | `cd backend && ./node_modules/.bin/tsc --noEmit` | exit 0 |
-| `cd backend && bun test` | exit 0 — **85 pass, 0 fail, 1113 expect() calls, 10 files** |
-| `bun run src/server.ts` | applied `001_init.sql`; listening :8787 |
-| live curl flow | health 200; owner purchase 201; customer write 403; both summaries `250000` |
+| `cd backend && bun test` | exit 0 — **104 pass, 0 fail, 1186 expect() calls, 11 files** |
+| `bun run scripts/google-flow-demo.ts` | exit 0 — all 8 steps pass |
+| `bun run scripts/google-doctor.ts` | exit 1 with 3 blockers — correct, no credentials present |
 
-### Requirement coverage (API portion)
+### Live demo evidence (`demo:google`)
+```
+1. start            → 200, state + S256 code_challenge issued
+2. browser start    → 302 to accounts.google.com
+3. callback         → 302 to /auth/callback?code=… ; PKCE verifier sent; no tokens in URL
+4. state replay     → 400 INVALID_STATE
+5. code exchange    → 200, access + refresh issued
+6. /me              → 200, ravi.kumar@gmail.com / Ravi Kumar
+7. code reuse       → 410 LOGIN_CODE_INVALID
+8. storage          → 1 row, 64-char hash, hash ≠ code
+```
+
+### Requirement coverage (auth portion)
 | Req | Covered by | Honest limit |
 |---|---|---|
-| R02 | JWT access + rotating refresh sessions, logout/revocation | Google path unexercised (no credentials) |
-| R03 | `GET/PATCH /me` with display name + language | visibility controls not implemented |
-| R04 | single-use hashed invitation token, explicit acceptance, duplicate 409, disconnect | QR encoding not built; phone lookup not built |
-| R05 | owner lists relationships; customer lists own | search not built |
-| R06 | one ledger per relationship (unique constraint), shared event stream | realtime not built |
-| R10 | payment command with method + reference | method owner-reported, not verified |
-| R11 | settle_all mismatch/zero rejected | — |
-| R14 | correction endpoint, reversal+replacement, history preserved | — |
-| R18 | server-side actor derivation, 404 for non-participants, customer write 403, `FOR UPDATE` commits, audit columns | RLS not enabled; independent security review pending |
-| R22 | idempotency replay, duplicate-key conflict, concurrent overdraw prevented | client retry UX not built |
-
-### Tests mapped to acceptance cases
-- T06 — `api.integration.test.ts` "authorization": customer 403, stranger 404, revocation blocks writes, history readable.
-- T07 — "idempotency and concurrency": replay, changed-body 409, concurrent payments one 201/one 422, balance stays correct, missing key 422.
-- T02/T04/T05 domain — existing fixture/corrections tests.
-- Pagination — sequence-cursor pages stable.
+| R02 | Google OIDC + PKCE, JWT access, rotating refresh, logout, unverified-email refusal | Real Google token endpoint never called — no credentials |
+| R18 | actor derived server-side, single-use state/codes, hash-only storage, atomic redemption | no rate limiting; RLS not enabled |
 
 ### Design choices recorded
-- Money over the wire is a **string of paise**; never a JSON number.
-- Idempotency key = command id; unique `(ledger_id, actor_id, idempotency_key)`.
-- Commit path loads the ledger's events inside a `FOR UPDATE` transaction and
-  replays the tested kernel, then inserts only new events. Correct but O(events)
-  per commit; optimisation deferred with a note.
-- Invitation tokens are returned once; only SHA-256 hashes are stored.
-- Non-participants receive 404 (no existence leak).
-- `AUTH_PROVIDER=dev` and the default JWT secret throw at startup in production.
+- Tokens are never placed in a URL. The callback issues a **60-second single-use
+  handoff code**; the client POSTs it to `/auth/exchange`.
+- `state` is consumed with `DELETE … RETURNING` (10-minute TTL); handoff codes
+  with `UPDATE … RETURNING`. Both are single-use under concurrency.
+- Only SHA-256 hashes of handoff codes are persisted.
+- Google identities are keyed by `(provider, sub)`, never by email — the same
+  email with a different `sub` is a different user (tested).
+- Unverified Google emails are refused with `403 EMAIL_NOT_VERIFIED`.
+- Providers are injected through `AppDeps.providers`, so tests exercise the whole
+  flow without network access.
 
 ## Open blockers / next decisions
-1. **Mobile toolchain** — Flutter + full Xcode + Android SDK + CocoaPods. Needs go-ahead (large download).
-2. **Google OAuth** — create a Google Cloud project + OAuth client IDs (web/Android/iOS). Until then the dev stub is the only working login.
-3. **Voice provider** — unresolved until Gate 3 benchmark with Telugu/English samples.
-4. **QR connection** — invitation token exists; QR encoding/scanning not built.
-5. **Realtime** — outbox is written but no publisher/subscriber yet.
-6. **Drafts API** — `PurchaseDraft` exists in the kernel but has no HTTP endpoints yet.
+1. **Google OAuth credentials** — you must create the OAuth client. Steps:
+   `backend/docs/google-signin.md`. Then `bun run doctor` must exit 0.
+2. **Mobile toolchain** — Flutter + full Xcode + Android SDK + CocoaPods.
+3. **Voice provider** — unresolved until a Gate 3 benchmark with Telugu/English samples.
+4. **QR connection** — invitation token exists; QR encode/scan not built.
+5. **Realtime** — outbox written, no publisher/subscriber.
+6. **Drafts API** — `PurchaseDraft` exists in the kernel, no HTTP endpoints.
+7. **Rate limiting** on `/auth/google/start` and `/auth/exchange` before any deploy.
 
 ## Update template
 Date/commit:

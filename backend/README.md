@@ -89,8 +89,9 @@ bun run dev        # applies migrations, listens on :8787
 |---|---|---|---|
 | GET | `/health` | — | liveness |
 | POST | `/auth/dev/login` | — | dev stub only; refused in production |
-| GET | `/auth/google/start` | — | returns Google authorization URL (needs credentials) |
-| GET | `/auth/google/callback` | — | exchanges code, issues session |
+| GET | `/auth/google/start` | — | 302 to Google; `?mode=json` returns the URL |
+| GET | `/auth/google/callback` | — | exchanges code, redirects with a 60 s handoff code |
+| POST | `/auth/exchange` | — | redeems the handoff code for tokens |
 | POST | `/auth/refresh` | — | rotates refresh token |
 | POST | `/auth/logout` | — | revokes refresh token |
 | GET/PATCH | `/me` | bearer | profile |
@@ -121,8 +122,33 @@ Money crosses the wire as **strings** of paise. Writes require an
 ## Tests
 
 ```bash
-bun test     # 85 tests: domain, policy, auth, and real-Postgres integration
+bun test     # 104 tests: domain, policy, auth, Google flow, real-Postgres integration
 ```
 
 The integration suite uses `khata_test` and truncates between tests. It covers
 T06 (authorization) and T07 (idempotency, concurrency, pagination).
+
+---
+
+# Google sign-in
+
+Fully implemented and tested. It needs an OAuth client from your Google Cloud
+project — see **[`docs/google-signin.md`](docs/google-signin.md)** for the exact
+console steps.
+
+```bash
+cp .env.example .env          # then fill GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET
+bun run doctor                # validates config + reachability, prints the URL
+bun run demo:google           # proves the whole flow with a fake Google
+bun run dev                   # then open /auth/google/start
+```
+
+Two one-time values keep tokens out of URLs:
+
+| Value | Lifetime | Purpose |
+|---|---|---|
+| `state` | 10 min, single use | CSRF protection on the redirect |
+| handoff `code` | 60 s, single use | token delivery over POST, never a URL |
+
+Only SHA-256 hashes of handoff codes are stored. Both are consumed with
+`UPDATE/DELETE … RETURNING`, so concurrent redemptions cannot both succeed.

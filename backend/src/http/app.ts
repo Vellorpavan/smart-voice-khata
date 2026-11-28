@@ -33,7 +33,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.onError((error, c) => {
     const { status, body } = errorBody(error);
     // Log the error class and message only. Never request bodies, audio or PII.
-    if (status >= 500) {
+    // Tests deliberately provoke failures; silence the log there.
+    if (status >= 500 && deps.config.env !== "test") {
       const name = error instanceof Error ? error.name : "Error";
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[${status}] ${name}: ${message}`);

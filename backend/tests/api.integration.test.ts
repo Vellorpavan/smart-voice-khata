@@ -98,7 +98,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await db`
-    TRUNCATE users, sessions, oauth_states, businesses, memberships, relationships,
+    TRUNCATE users, sessions, oauth_states, login_codes, businesses, memberships, relationships,
              invitations, ledgers, ledger_events, purchase_lines, commands, outbox
     RESTART IDENTITY CASCADE
   `;
