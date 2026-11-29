@@ -51,24 +51,29 @@ function check(label: string, condition: boolean, detail = ""): void {
 
 /* ------------------------------------------------------------ static server */
 
-const server = Bun.serve({
-  port: PAGE_PORT,
-  async fetch(request) {
-    const url = new URL(request.url);
-    const path = url.pathname === "/" ? "/index.html" : url.pathname;
-    const file = Bun.file(join(DOCS, path));
-    if (!(await file.exists())) return new Response("Not found", { status: 404 });
-    const type =
-      path.endsWith(".js")
-        ? "text/javascript"
-        : path.endsWith(".css")
-          ? "text/css"
-          : path.endsWith(".svg")
-            ? "image/svg+xml"
-            : "text/html";
-    return new Response(file, { headers: { "content-type": type } });
-  },
-});
+const REMOTE = process.env.DEMO_URL;
+const BASE = REMOTE ?? `http://localhost:${PAGE_PORT}`;
+
+const server = REMOTE
+  ? null
+  : Bun.serve({
+      port: PAGE_PORT,
+      async fetch(request) {
+        const url = new URL(request.url);
+        const path = url.pathname === "/" ? "/index.html" : url.pathname;
+        const file = Bun.file(join(DOCS, path));
+        if (!(await file.exists())) return new Response("Not found", { status: 404 });
+        const type =
+          path.endsWith(".js")
+            ? "text/javascript"
+            : path.endsWith(".css")
+              ? "text/css"
+              : path.endsWith(".svg")
+                ? "image/svg+xml"
+                : "text/html";
+        return new Response(file, { headers: { "content-type": type } });
+      },
+    });
 
 /* ----------------------------------------------------------------- chrome */
 
@@ -236,9 +241,9 @@ console.log(`${DIM}Headless Chrome, real DOM, the built docs/ bundle.${RESET}`);
 
 try {
   step("The page loads with no errors");
-  await goto(`http://localhost:${PAGE_PORT}/`);
+  await goto(`${BASE}/`);
   await evaluate(`localStorage.clear()`);
-  await goto(`http://localhost:${PAGE_PORT}/`);
+  await goto(`${BASE}/`);
   check("title", (await evaluate<string>("document.title")) === "Smart Voice Khata — demo");
   check("balance renders", (await text("#balance")) === "₹0.00", await text("#balance"));
   check("empty state shown", (await count("#events .event")) === 0);
@@ -311,7 +316,7 @@ try {
   check("the settlement is in history", (await count("#events .event")) === 4);
 
   step("State survives a reload");
-  await goto(`http://localhost:${PAGE_PORT}/`);
+  await goto(`${BASE}/`);
   check("balance is still ₹0.00", (await text("#balance")) === "₹0.00", await text("#balance"));
   check("history is still 4 events", (await count("#events .event")) === 4);
 
@@ -384,7 +389,7 @@ try {
 } finally {
   cdp.close();
   chrome.kill();
-  server.stop(true);
+  server?.stop(true);
   await rm(profile, { recursive: true, force: true });
 }
 

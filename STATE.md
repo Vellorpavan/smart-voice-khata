@@ -149,6 +149,62 @@ GET /auth/callback     → 200 text/html (dev landing page)
 - Providers are injected through `AppDeps.providers`, so tests exercise the whole
   flow without network access.
 
+## Phase E — published browser demo (2026-11-29)
+
+**Repository:** https://github.com/Vellorpavan/smart-voice-khata (private, Pro plan)
+**Live demo:** https://vellorpavan.github.io/smart-voice-khata/ (public)
+
+### Why a browser demo rather than hosting the API
+GitHub Pages serves static files only. It cannot run a Bun process or reach
+PostgreSQL, so the real API cannot live there. The ledger kernel, however, is
+pure TypeScript with no I/O — so the *same kernel* runs in the browser. The
+demo is a genuine exercise of the money rules, not a mock.
+
+### Change that made it possible
+`src/ledger/canonical.ts` hashed payloads with `node:crypto`, tying the kernel to
+Node. Replaced with `src/ledger/sha256.ts`, a pure TypeScript SHA-256 that runs
+identically in Node, Bun and the browser. Verified against the NIST vectors and
+against `node:crypto` for 200 random inputs, 12 padding boundaries, and
+multi-byte UTF-8 (₹, Telugu, Hindi, emoji).
+
+### Evidence
+| Check | Result |
+|---|---|
+| `tsc --noEmit` | exit 0 |
+| `bun test` | **112 pass, 0 fail, 1411 expect() calls, 12 files** |
+| `demo:flow` (live HTTP + Postgres) | 17/17 steps |
+| `demo:build` | docs/ built, 37.5 kB bundle, zero server-only imports |
+| `demo:verify` (local docs/) | 13/13 steps in headless Chrome |
+| `DEMO_URL=… demo:verify` (live Pages URL) | **13/13 steps against the public site** |
+
+Browser checks, driven over the Chrome DevTools Protocol — not asserted from
+source: purchase commits and updates the balance; 1.5 kg × ₹33.33 rounds to
+₹50.00; a payment reduces the balance; an overpayment is refused with a message
+and **writes no event**; settle-all clears the exact amount due; state survives a
+reload; a correction emits a reversal plus a replacement and marks the original
+`reversed`; the corrected entry can no longer be corrected; **zero console or
+page errors**.
+
+### Publishing safety
+- Pages source was initially set to the repo **root**, which would have published
+  `STATE.md`, `ledger.md`, `requirements.md` and the rest of the spec pack.
+  Corrected to `/docs` before announcing the URL.
+- Verified from outside: `/`, `/index.html`, `/main.js`, `/styles.css`,
+  `/favicon.svg` → 200. `/README.md`, `/STATE.md`, `/ledger.md`,
+  `/requirements.md`, `/backend/.env`, `/backend/src/...`, `/demo/src/...` → 404.
+- No secret is in git history. The real `GOOGLE_CLIENT_SECRET` never entered a
+  commit; only the `GOCSPX-xxxx` placeholder in `.env.example` and the format
+  check in `google-doctor.ts` match the pattern. `.env` is untracked.
+- `build-demo.ts` builds into a staging directory and verifies the bundle before
+  replacing `docs/`. This was not the first design: an earlier version deleted
+  `backend/docs/` before building and destroyed `backend/docs/google-signin.md`
+  when the build failed. Restored from git; the script is now incapable of that
+  failure mode.
+
+### What the demo is not
+Single device, no login, no server, no multi-user sync. Data lives in the
+browser's localStorage. It demonstrates the ledger, not the product.
+
 ## Open blockers / next decisions
 1. **Google client secret must be rotated** — it was shared in chat on 2026-11-28.
    Reset it in Google Cloud → Credentials, update `GOOGLE_CLIENT_SECRET` in
@@ -162,6 +218,9 @@ GET /auth/callback     → 200 text/html (dev landing page)
 6. **Realtime** — outbox written, no publisher/subscriber.
 7. **Drafts API** — `PurchaseDraft` exists in the kernel, no HTTP endpoints.
 8. **Rate limiting** on `/auth/google/start` and `/auth/exchange` before any deploy.
+9. **Pages site is public while the repo is private.** Only `/docs` is served, and
+   it contains no secrets, but this is a deliberate fact to confirm before adding
+   anything else to that folder.
 
 ## Update template
 Date/commit:
