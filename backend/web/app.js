@@ -1303,9 +1303,17 @@ function renderLedger() {
       </div>
     `
         : `
-      <div class="card">
+      <div class="card stack">
         <div style="font-weight:700;">${esc(t("viewOnly"))}</div>
         <div class="muted small">${esc(rev ? "This relationship is disconnected. History remains readable." : t("viewOnlySub"))}</div>
+        ${
+          isOwner && rev
+            ? `<div class="grid-2" style="margin-top:4px;">
+                <button id="reconnect-rel-btn" class="btn-primary">Reconnect</button>
+                <button id="delete-rel-btn" class="btn-danger" ${BigInt(state.ledgerSummary?.balancePaise || "0") !== 0n ? "disabled" : ""}>Delete chat</button>
+              </div>`
+            : ""
+        }
       </div>
     `
     }
@@ -1720,6 +1728,32 @@ function bindEvents() {
       await apiFetch(`/relationships/${state.activeRelationship.id}/disconnect`, { method: "POST" });
       await loadDashboardData();
       state.activeRelationship = state.relationships.find((r) => r.id === state.activeRelationship.id) || state.activeRelationship;
+      render();
+    } catch (e) {
+      state.error = e.message;
+      render();
+    }
+  });
+
+  bindClick("reconnect-rel-btn", async () => {
+    try {
+      await apiFetch(`/relationships/${state.activeRelationship.id}/reconnect`, { method: "POST" });
+      await loadDashboardData();
+      state.activeRelationship = state.relationships.find((r) => r.id === state.activeRelationship.id) || state.activeRelationship;
+      render();
+    } catch (e) {
+      state.error = e.message;
+      render();
+    }
+  });
+
+  bindClick("delete-rel-btn", async () => {
+    if (!confirm("Delete this disconnected chat permanently?")) return;
+    try {
+      await apiFetch(`/relationships/${state.activeRelationship.id}`, { method: "DELETE" });
+      state.activeRelationship = null;
+      state.tab = "home";
+      await loadDashboardData();
       render();
     } catch (e) {
       state.error = e.message;

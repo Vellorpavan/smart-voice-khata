@@ -37,14 +37,23 @@ export async function createRelationshipWithLedger(
   customerUserId: string,
 ): Promise<{ relationship: RelationshipRow; ledgerId: string }> {
   return db.begin(async (tx) => {
-    const existing = await tx<{ id: string; ledger_id: string }[]>`
-      SELECT r.id, l.id AS ledger_id
+    const existing = await tx<{ id: string; status: RelationshipStatus; ledger_id: string }[]>`
+      SELECT r.id, r.status, l.id AS ledger_id
       FROM relationships r
       JOIN ledgers l ON l.relationship_id = r.id
       WHERE r.business_id = ${businessId} AND r.customer_user_id = ${customerUserId}
     `;
     const found = existing[0];
     if (found) {
+      if (found.status === "revoked") {
+        const reactivated = await tx<RelationshipRow[]>`
+          UPDATE relationships
+          SET status = 'active', revoked_at = NULL
+          WHERE id = ${found.id}
+          RETURNING *
+        `;
+        return { relationship: reactivated[0]!, ledgerId: found.ledger_id };
+      }
       throw new ConflictError("These parties are already connected.");
     }
 
@@ -153,6 +162,21 @@ export async function revokeRelationship(db: Db, relationshipId: string): Promis
     UPDATE relationships
     SET status = 'revoked', revoked_at = now()
     WHERE id = ${relationshipId} AND status = 'active'
+  `;
+}
+
+export async function reconnectRelationship(db: Db, relationshipId: string): Promise<void> {
+  await db`
+    UPDATE relationships
+    SET status = 'active', revoked_at = NULL
+    WHERE id = ${relationshipId} AND status = 'revoked'
+  `;
+}
+
+export async function deleteRevokedRelationship(db: Db, relationshipId: string): Promise<void> {
+  await db`
+    DELETE FROM relationships
+    WHERE id = ${relationshipId} AND status = 'revoked'
   `;
 }
 
