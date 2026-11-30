@@ -99,7 +99,11 @@ const state = {
   activeDraft: null,
   correctingEvent: null,
   inviteResult: null,
-  pendingInviteToken: new URLSearchParams(location.search).get("invite") || "",
+  pendingInviteToken: (() => {
+    const u = new URLSearchParams(location.search).get("invite") || "";
+    if (u) sessionStorage.setItem("khata_pending_invite", u);
+    return u || sessionStorage.getItem("khata_pending_invite") || "";
+  })(),
   recording: false,
   recorder: null,
   audioChunks: [],
@@ -236,6 +240,33 @@ async function apiFetch(path, opts = {}) {
   return data;
 }
 
+async function acceptPendingInviteIfAny() {
+  if (!state.pendingInviteToken || !state.user) return;
+  const token = extractInviteToken(state.pendingInviteToken);
+  try {
+    const res = await apiFetch("/invitations/accept", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    });
+    state.pendingInviteToken = "";
+    sessionStorage.removeItem("khata_pending_invite");
+    history.replaceState({}, "", "/");
+    await loadDashboardData();
+    state.role = "customer";
+    const rel = state.relationships.find((r) => r.id === res.relationship?.id);
+    if (rel) {
+      await openLedger(rel);
+    } else {
+      state.tab = "home";
+    }
+  } catch (e) {
+    state.pendingInviteToken = "";
+    sessionStorage.removeItem("khata_pending_invite");
+    history.replaceState({}, "", "/");
+    state.error = e.message;
+  }
+}
+
 async function bootstrap() {
   try {
     state.mode = await apiFetch("/auth/mode");
@@ -248,6 +279,7 @@ async function bootstrap() {
       const me = await apiFetch("/me");
       state.user = me.user;
       await loadDashboardData();
+      await acceptPendingInviteIfAny();
     } catch {
       saveAuth(null);
       state.user = null;
@@ -1005,7 +1037,11 @@ function renderConnect() {
             ${state.inviteResult.qrSvg ? `<div class="qr-box"><img src="data:image/svg+xml;utf8,${encodeURIComponent(state.inviteResult.qrSvg)}" alt="Invitation QR code" width="220" height="220" /></div>` : ""}
             <div class="small muted">Share this link or QR with your customer:</div>
             <input id="invite-link-input" readonly value="${esc(inviteLink)}" />
-            <button id="copy-invite-btn" class="btn-secondary">Copy invite link</button>
+            <div class="grid-2">
+              <button id="share-invite-btn" class="btn-primary">Share link</button>
+              <button id="download-qr-btn" class="btn-secondary">Download QR</button>
+            </div>
+            <button id="copy-invite-btn" class="btn-ghost">Copy invite link</button>
             <div class="small muted">Token: <code>${esc(state.inviteResult.token)}</code></div>
           </div>
         `
@@ -1587,6 +1623,49 @@ function bindEvents() {
       state.error = e.message;
       render();
     }
+  });
+
+  bindClick("share-invite-btn", async () => {
+    const input = document.getElementById("invite-link-input");
+    if (!input) return;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: "Smart Voice Khata",
+          text: "Join my shared Smart Voice Khata ledger:",
+          url: input.value,
+        });
+        return;
+      } catch (e) {
+        if (e && e.name === "AbortError") return;
+      }
+    }
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(input.value);
+      const btn = document.getElementById("share-invite-btn");
+      if (btn) btn.textContent = "Copied link!";
+    }
+  });
+
+  bindClick("download-qr-btn", async () => {
+    const svg = state.inviteResult?.qrSvg;
+    if (!svg) return;
+    const img = new Image();
+    const svgUrl = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 440;
+      canvas.height = 440;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, 440, 440);
+      ctx.drawImage(img, 20, 20, 400, 400);
+      const a = document.createElement("a");
+      a.download = "khata-invite-qr.png";
+      a.href = canvas.toDataURL("image/png");
+      a.click();
+    };
+    img.src = svgUrl;
   });
 
   bindClick("copy-invite-btn", async () => {
