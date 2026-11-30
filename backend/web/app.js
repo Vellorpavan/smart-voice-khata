@@ -588,34 +588,105 @@ function render() {
 
 function renderWelcome() {
   const isDev = state.mode.authProvider === "dev";
+  const isTe = state.lang === "te";
+  const authHref = state.mode.authProvider === "supabase" ? "/auth/supabase/start" : "/auth/google/start";
   return `
-    <div class="stack" style="margin-top: 32px;">
-      <h1>${esc(t("appName"))}</h1>
-      <p class="muted">Deterministic shared credit ledger · Voice-first (Telugu · English · Mixed)</p>
-      ${state.error ? `<div class="error-banner">${esc(state.error)}</div>` : ""}
-      ${
-        state.pendingInviteToken
-          ? `<div class="accent-card"><strong>Invitation ready</strong><div class="small muted">Sign in to accept and open your shared ledger.</div></div>`
-          : ""
-      }
-      <div class="card stack">
+    <div class="welcome-wrap">
+      <div class="stack" style="gap: 16px;">
+        <div class="welcome-top">
+          <span class="brand-pill">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+            ${esc(t("appName"))}
+          </span>
+          <div class="lang-toggle" role="group" aria-label="Language">
+            <button type="button" data-welcome-lang="en" class="${!isTe ? "active" : ""}">EN</button>
+            <button type="button" data-welcome-lang="te" class="${isTe ? "active" : ""}">తెలుగు</button>
+          </div>
+        </div>
+
+        <div class="welcome-hero">
+          <div class="welcome-emblem">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M12 7v5"/><path d="M9.5 9.5h5"/></svg>
+          </div>
+          <h1>${isTe ? "మాటతో మీ ఖాతా రాయండి" : "Your voice-first shared khata"}</h1>
+          <p>${isTe ? "తెలుగు లేదా ఇంగ్లీష్‌లో మాట్లాడి కొనుగోళ్లు & చెల్లింపులు నమోదు చేయండి. వ్యాపారి & కస్టమర్ ఇద్దరికీ ఒకే ఖాతా." : "Speak purchases & payments in Telugu or English. Both shop owner and customer see the exact same balance."}</p>
+        </div>
+
+        ${state.error ? `<div class="error-banner">${esc(state.error)}</div>` : ""}
+        ${
+          state.pendingInviteToken
+            ? `<div class="accent-card"><strong>Invitation ready</strong><div class="small muted">Sign in to accept and open your shared ledger.</div></div>`
+            : ""
+        }
+
+        <div class="feature-list">
+          <div class="feature-item">
+            <div class="feature-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+            </div>
+            <div>
+              <div class="feature-title">${isTe ? "తెలుగు & ఇంగ్లీష్ వాయిస్" : "Speak in Telugu, English, or Mixed"}</div>
+              <div class="feature-desc">${isTe ? "“6 కిలోల బియ్యం 1200” లేదా “ఫోన్‌పే 2000 ఇచ్చారు”" : "“20 bags rice ₹1,300” or “Paid ₹2,000 via PhonePe”"}</div>
+            </div>
+          </div>
+
+          <div class="feature-item">
+            <div class="feature-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </div>
+            <div>
+              <div class="feature-title">${isTe ? "ఒకే ఖాతా, ఫోటో గుర్తింపు" : "Shared Ledger & Photo ID"}</div>
+              <div class="feature-desc">${isTe ? "ప్రొఫైల్ ఫోటోలు & 1-ట్యాప్ QR కనెక్ట్" : "Recognize people by photo and connect with 1 QR scan"}</div>
+            </div>
+          </div>
+
+          <div class="feature-item">
+            <div class="feature-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            </div>
+            <div>
+              <div class="feature-title">${isTe ? "నెలవారీ విశ్లేషణ & వాయిస్ రీడ్" : "Monthly Totals & Read-Aloud"}</div>
+              <div class="feature-desc">${isTe ? "ప్రతి ఎంట్రీ దగ్గర స్పీకర్ బటన్ & నెలల వారీ లెక్కలు" : "Tap 🔊 to hear any entry read aloud & pick any month"}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stack" style="gap: 10px;">
         ${
           !isDev
-            ? `<a class="btn btn-primary" href="${state.mode.authProvider === "supabase" ? "/auth/supabase/start" : "/auth/google/start"}">${esc(t("signInGoogle"))}</a>`
-            : `
-              <label class="small muted">Email (Dev Mode)</label>
-              <input id="dev-email" type="email" value="owner@example.com" />
-              <label class="small muted">Display Name</label>
-              <input id="dev-name" type="text" value="Sri Lakshmi Mill" />
-              <button id="dev-login-btn" class="btn-primary">${esc(t("devSignIn"))}</button>
-            `
+            ? `<a class="google-btn" href="${authHref}">
+                <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+                  <path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.7-.4-3.9z"/>
+                  <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/>
+                  <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/>
+                  <path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.7-.4-3.9z"/>
+                </svg>
+                <span>${esc(t("signInGoogle"))}</span>
+              </a>`
+            : `<div class="card stack">
+                <label class="small muted">Email (Dev Mode)</label>
+                <input id="dev-email" type="email" value="owner@example.com" />
+                <label class="small muted">Display Name</label>
+                <input id="dev-name" type="text" value="Sri Lakshmi Mill" />
+                <button id="dev-login-btn" class="btn-primary">${esc(t("devSignIn"))}</button>
+              </div>`
         }
+        <div class="trust-note">
+          ${isTe ? "సురక్షితం • బ్యాంకు యాక్సెస్ లేదు • ఖాతా నమోదుకు మాత్రమే" : "Secure via Google & Supabase · Records transactions only · No bank access"}
+        </div>
       </div>
     </div>
   `;
 }
 
 function bindWelcome() {
+  document.querySelectorAll("[data-welcome-lang]").forEach((el) => {
+    el.onclick = () => {
+      state.lang = el.getAttribute("data-welcome-lang");
+      render();
+    };
+  });
   const btn = document.getElementById("dev-login-btn");
   if (!btn) return;
   btn.onclick = async () => {
@@ -1200,15 +1271,15 @@ function renderAnalytics() {
   return `
     <div class="topbar">
       <h1>${esc(t("analytics"))}</h1>
-      <div class="row" style="gap:6px;">
-        <select id="ana-period" style="width:auto;">
-          <option value="this_month" ${state.analyticsPeriod === "this_month" ? "selected" : ""}>This month</option>
-          <option value="last_30_days" ${state.analyticsPeriod === "last_30_days" ? "selected" : ""}>Last 30 days</option>
-          <option value="all_time" ${state.analyticsPeriod === "all_time" ? "selected" : ""}>All time</option>
-          <option value="custom_month" ${state.analyticsPeriod === "custom_month" ? "selected" : ""}>Pick month</option>
-        </select>
-        <input id="ana-month" type="month" value="${esc(state.analyticsMonth)}" style="width:auto;min-height:38px;padding:6px 10px;" aria-label="Pick month" />
-      </div>
+    </div>
+    <div class="card grid-2" style="gap: 10px;">
+      <select id="ana-period" style="width:100%;min-width:0;">
+        <option value="this_month" ${state.analyticsPeriod === "this_month" ? "selected" : ""}>This month</option>
+        <option value="last_30_days" ${state.analyticsPeriod === "last_30_days" ? "selected" : ""}>Last 30 days</option>
+        <option value="all_time" ${state.analyticsPeriod === "all_time" ? "selected" : ""}>All time</option>
+        <option value="custom_month" ${state.analyticsPeriod === "custom_month" ? "selected" : ""}>Pick month</option>
+      </select>
+      <input id="ana-month" type="month" value="${esc(state.analyticsMonth)}" style="width:100%;min-width:0;" aria-label="Pick month" />
     </div>
     ${
       !ana
