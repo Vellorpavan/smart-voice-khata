@@ -152,3 +152,9 @@ See [`.env.example`](.env.example) for all supported variables. The app starts w
   ./node_modules/.bin/tsc --noEmit
   bun test
   ```
+
+---
+
+## Contributors
+
+- **Vellorpavan** — [@Vellorpavan](https://github.com/Vellorpavan)
