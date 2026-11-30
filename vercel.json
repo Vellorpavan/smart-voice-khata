@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["bom1"],
   "buildCommand": "npm run build",
-  "regions": ["hnd1"],
   "functions": {
     "index.ts": {
       "includeFiles": "{dist/app.mjs,backend/web/**}"
