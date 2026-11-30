@@ -54,6 +54,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.use("/invitations/accept", rateLimit({ windowMs: 60_000, max: 20, keyPrefix: "invite-accept", enabled: rlEnabled }));
   app.use("/voice/transcribe", rateLimit({ windowMs: 60_000, max: 20, keyPrefix: "voice-transcribe", enabled: rlEnabled }));
   app.use("/drafts/interpret", rateLimit({ windowMs: 60_000, max: 20, keyPrefix: "drafts-interpret", enabled: rlEnabled }));
+  app.use("/drafts/parse-text", rateLimit({ windowMs: 60_000, max: 30, keyPrefix: "drafts-parse-text", enabled: rlEnabled }));
 
   app.route("/auth", authRoutes(resolvedDeps));
   app.route("/me", meRoutes(resolvedDeps));

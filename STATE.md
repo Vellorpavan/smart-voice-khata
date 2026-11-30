@@ -366,3 +366,17 @@ Next gate/approval:
   - Set `DATABASE_URL` (with Supabase DB password) + `AUTH_PROVIDER=supabase` + `SUPABASE_URL` + `SUPABASE_ANON_KEY` in `backend/.env`.
   - Review Supabase RLS advisory (enable RLS on `public.*` tables to block direct PostgREST `anon` access).
   - Confirm when ready to `git commit` and `git push` to GitHub (`origin/main`).
+
+## Round 2 Hackathon Compliance (Docker + Zero-Secret + Wispr Flow) (2026-11-30)
+- **Added**: Root `Dockerfile`, `docker-compose.yml` (`${HOST_PORT:-3000}:3000`, Postgres 17 + `khata_pgdata` volume + healthchecks), `.dockerignore`, root `.env.example`, and `HACKATHON-COMPLIANCE.md`.
+- **Offline Wispr Flow / Text Parser & Demo Accounts**:
+  - Added `POST /drafts/parse-text` in `backend/src/http/routes/voice.ts` (falling back to deterministic local `TestRuleVoiceProvider` when `VOICE_PROVIDER=none`) and improved `TestRuleVoiceProvider` in `backend/src/voice/providers.ts` for `"20 rice bags ₹300"` patterns.
+  - Added `POST /auth/demo/seed` in `backend/src/http/routes/auth.ts` (dev-only) and UI controls (`#wispr-text-input`, `#wispr-correct-input`, `#demo-owner-btn`, `#demo-cust-btn`) in `backend/web/app.js`.
+- **Verification**:
+  - `./node_modules/.bin/tsc --noEmit` → exit `0`
+  - `bun test` → **126 pass, 0 fail, 1551 expect() calls** (exit `0`)
+  - `bun run verify:web` → **7/7** E2E checks (exit `0`)
+  - `HOST_PORT=3001 docker compose up --build -d` (since host `ssh` PID 3128 held `:3000`) → `db` healthy, `app` healthy, auto-migrations `001`–`003` applied, mandatory acceptance (`₹6,000 → ₹3,000 → ₹0`), `₹200 → ₹250` draft correction, idempotency replay, post-commit correction, `403` customer write denial, and `docker compose restart app` persistence all **PASSED**.
+  - Secret scan (`git grep`) → clean (0 real secrets).
+  - Chrome DevTools MCP visual inspection → **NOT VERIFIED** (`DevToolsActivePort` not enabled).
+- **Pending user approval**: Commit and push to GitHub (`origin/main`).

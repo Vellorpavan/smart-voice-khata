@@ -468,12 +468,50 @@ function speakEntryText(text) {
   window.speechSynthesis.speak(utter);
 }
 
+async function parseTextToDraft(transcript, isCorrection = false) {
+  const text = (transcript || "").trim();
+  if (!text) {
+    state.error = "Type or dictate a transaction first (e.g. 20 rice bags 300).";
+    render();
+    return;
+  }
+  state.busy = true;
+  state.error = null;
+  render();
+  try {
+    const endpoint = state.mode.voiceProvider === "none" ? "/drafts/parse-text" : "/drafts/interpret";
+    const interp = await apiFetch(endpoint, {
+      method: "POST",
+      body: JSON.stringify({
+        ledgerId: state.activeRelationship.ledgerId,
+        transcript: text,
+        ...(isCorrection && state.draft ? { draftId: state.draft.id } : {}),
+      }),
+    });
+    state.draft = interp.draft;
+    state.transcript = text;
+    state.tab = "voice-review";
+  } catch (e) {
+    state.error = e.message;
+  } finally {
+    state.busy = false;
+    render();
+  }
+}
+
 async function toggleRecording(isCorrection = false) {
   state.error = null;
   if (state.recording && state.recorder) {
     playMicChime("stop");
     state.recorder.stop();
     state.recording = false;
+    render();
+    return;
+  }
+
+  if (state.mode.voiceProvider === "none") {
+    state.error =
+      "External speech AI (SARVAM_API_KEY) is not configured. Use the Wispr Flow / Text box below or 'Enter manually'.";
     render();
     return;
   }
@@ -664,12 +702,22 @@ function renderWelcome() {
                 </svg>
                 <span>${esc(t("signInGoogle"))}</span>
               </a>`
-            : `<div class="card stack">
-                <label class="small muted">Email (Dev Mode)</label>
-                <input id="dev-email" type="email" value="owner@example.com" />
-                <label class="small muted">Display Name</label>
-                <input id="dev-name" type="text" value="Sri Lakshmi Mill" />
-                <button id="dev-login-btn" class="btn-primary">${esc(t("devSignIn"))}</button>
+            : `<div class="stack" style="gap:10px;">
+                <div class="accent-card stack" style="gap:8px;">
+                  <div style="font-weight:700;font-size:14px;">Quick Demo Accounts (Zero-Secret Sandbox)</div>
+                  <div class="muted small">Explore synchronized owner & customer ledgers with synthetic demo data.</div>
+                  <div class="grid-2">
+                    <button id="demo-owner-btn" class="btn-primary" style="font-size:14px;">Demo: Shop Owner</button>
+                    <button id="demo-cust-btn" class="btn-secondary" style="font-size:14px;">Demo: Customer</button>
+                  </div>
+                </div>
+                <div class="card stack">
+                  <label class="small muted">Or sign in with custom local email (Dev Mode)</label>
+                  <input id="dev-email" type="email" value="owner@example.com" />
+                  <label class="small muted">Display Name</label>
+                  <input id="dev-name" type="text" value="Sri Lakshmi Mill" />
+                  <button id="dev-login-btn" class="btn-secondary">${esc(t("devSignIn"))}</button>
+                </div>
               </div>`
         }
         <div class="trust-note">
@@ -687,6 +735,34 @@ function bindWelcome() {
       render();
     };
   });
+
+  const handleDemoSeed = async (role) => {
+    try {
+      state.busy = true;
+      state.error = null;
+      render();
+      const res = await apiFetch("/auth/demo/seed", {
+        method: "POST",
+        body: JSON.stringify({ role }),
+      });
+      saveAuth({ accessToken: res.accessToken, refreshToken: res.refreshToken });
+      state.user = res.user;
+      state.role = role;
+      await loadDashboardData();
+      if (state.pendingInviteToken) state.tab = "connect";
+      render();
+    } catch (e) {
+      state.error = e.message;
+      render();
+    } finally {
+      state.busy = false;
+    }
+  };
+  const demoOwnerBtn = document.getElementById("demo-owner-btn");
+  if (demoOwnerBtn) demoOwnerBtn.onclick = () => handleDemoSeed("owner");
+  const demoCustBtn = document.getElementById("demo-cust-btn");
+  if (demoCustBtn) demoCustBtn.onclick = () => handleDemoSeed("customer");
+
   const btn = document.getElementById("dev-login-btn");
   if (!btn) return;
   btn.onclick = async () => {
@@ -728,6 +804,17 @@ function renderOwnerHome() {
         <button id="switch-role-btn" class="btn-ghost">Customer view</button>
       </div>
       <div class="card stack">
+        <div class="row" style="justify-content:flex-start;gap:14px;">
+          ${renderAvatar(state.user.avatarUrl, state.user.displayName || state.user.email, true)}
+          <div class="stack" style="gap:6px;flex:1;">
+            <div style="font-weight:700;">${esc(state.user.displayName || "Your Profile Photo")}</div>
+            <div class="muted small">${state.user.avatarUrl ? "Photo ready · Customers will see your face" : "Add your photo so customers recognize you"}</div>
+            <label class="btn btn-secondary" style="min-height:38px;padding:6px 12px;font-size:13px;width:fit-content;">
+              ${state.user.avatarUrl ? "Change Photo" : "Upload / Take Photo"}
+              <input id="avatar-file-input" type="file" accept="image/*" capture="user" hidden />
+            </label>
+          </div>
+        </div>
         <h2>Create your business</h2>
         <p class="muted">Set up your shop or mill to connect customers and record ledgers.</p>
         <input id="new-biz-name" placeholder="e.g. Sri Lakshmi Rice Mill" />
@@ -833,6 +920,24 @@ function renderCustomerHome() {
         <button id="goto-connect-btn" class="btn-ghost">${esc(t("connect"))}</button>
       </div>
     </div>
+    ${state.user?.email?.endsWith("@demo.khata.local") ? `<div class="accent-card small"><strong>DEMO ACCOUNT (Synthetic)</strong> · Local sandbox data. Sign out anytime to use your own account.</div>` : ""}
+    ${
+      !state.user.avatarUrl
+        ? `<div class="card row" style="justify-content:space-between;gap:12px;">
+            <div class="row" style="gap:12px;">
+              ${renderAvatar(null, state.user.displayName || state.user.email)}
+              <div>
+                <div style="font-weight:700;font-size:14px;">Add your profile photo</div>
+                <div class="muted small">Helps shop owners recognize you</div>
+              </div>
+            </div>
+            <label class="btn btn-secondary" style="min-height:38px;padding:6px 12px;font-size:13px;white-space:nowrap;">
+              Upload Photo
+              <input id="avatar-file-input" type="file" accept="image/*" capture="user" hidden />
+            </label>
+          </div>`
+        : ""
+    }
 
     <div class="hero-card">
       <div class="label">${esc(t("totalDue"))}</div>
@@ -1106,12 +1211,21 @@ function renderLedger() {
     ${
       isOwner && !rev
         ? `
-      <div class="card row">
-        <button id="mic-tx-btn" class="mic-btn ${state.recording ? "recording" : ""}" aria-label="Speak a transaction">${ICON_MIC}</button>
-        <div style="flex:1;">
-          <div style="font-weight:700;">${esc(state.recording ? t("stopRec") : t("speakTx"))}</div>
-          <div class="muted small">Telugu · English · Mixed</div>
-          <button id="goto-manual-btn" class="btn-ghost" style="padding-left:0;">${esc(t("enterManual"))}</button>
+      <div class="card stack" style="gap:12px;">
+        <div class="row">
+          <button id="mic-tx-btn" class="mic-btn ${state.recording ? "recording" : ""}" aria-label="Speak a transaction">${ICON_MIC}</button>
+          <div style="flex:1;">
+            <div style="font-weight:700;">${esc(state.recording ? t("stopRec") : t("speakTx"))}</div>
+            <div class="muted small">${state.mode.voiceProvider === "none" ? "Offline mode · Use Wispr Flow or text below" : "Telugu · English · Mixed"}</div>
+            <button id="goto-manual-btn" class="btn-ghost" style="padding-left:0;">${esc(t("enterManual"))}</button>
+          </div>
+        </div>
+        <div class="stack" style="gap:6px;border-top:1px solid var(--border);padding-top:10px;">
+          <label class="small muted" for="wispr-text-input">Wispr Flow / Text entry (${state.mode.voiceProvider === "none" ? "local parser" : "AI parser"})</label>
+          <div class="row" style="gap:8px;">
+            <input id="wispr-text-input" type="text" placeholder="e.g. 20 rice bags ₹300 or Paid 3000 PhonePe" style="flex:1;min-width:0;" />
+            <button id="wispr-parse-btn" class="btn-secondary" style="white-space:nowrap;">Preview</button>
+          </div>
         </div>
       </div>
     `
@@ -1191,6 +1305,10 @@ function renderVoiceReview() {
     </div>
 
     <div class="stack">
+      <div class="card row" style="gap:8px;padding:10px 12px;">
+        <input id="wispr-correct-input" type="text" placeholder="Type/dictate correction (e.g. Actually 250 per bag)" style="flex:1;min-width:0;" />
+        <button id="wispr-correct-btn" class="btn-secondary" style="white-space:nowrap;">Apply</button>
+      </div>
       <button id="mic-correct-btn" class="btn-secondary">${esc(state.recording ? t("stopRec") : t("speakCorrection"))}</button>
       <button id="confirm-draft-btn" class="btn-primary" ${hasUnclear || state.busy ? "disabled" : ""}>${esc(t("confirmSave"))}</button>
       <button id="discard-draft-btn" class="btn-ghost">${esc(t("discard"))}</button>
@@ -1562,6 +1680,23 @@ function bindEvents() {
   bindClick("mic-tx-btn", () => toggleRecording(false));
   bindClick("banner-stop-btn", () => toggleRecording(false));
   bindClick("mic-correct-btn", () => toggleRecording(true));
+  bindClick("wispr-correct-btn", () => {
+    const val = document.getElementById("wispr-correct-input")?.value || "";
+    void parseTextToDraft(val, true);
+  });
+  bindClick("wispr-parse-btn", () => {
+    const val = document.getElementById("wispr-text-input")?.value || "";
+    void parseTextToDraft(val, false);
+  });
+  const wisprInput = document.getElementById("wispr-text-input");
+  if (wisprInput) {
+    wisprInput.onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        void parseTextToDraft(wisprInput.value, false);
+      }
+    };
+  }
   bindClick("goto-manual-btn", () => {
     state.tab = "manual";
     render();

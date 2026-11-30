@@ -21,6 +21,8 @@ import {
   revokeSession,
   rotateSession,
 } from "../../data/sessions";
+import { createBusinessWithOwner, listBusinessesForUser } from "../../data/businesses";
+import { createRelationshipWithLedger, listRelationshipsForUser } from "../../data/relationships";
 import { toPublicUser, upsertIdentity } from "../../data/users";
 import { renderDevCallbackPage, renderSupabaseCallbackPage } from "../devCallbackPage";
 import { HttpError, parseBody } from "../errors";
@@ -29,6 +31,9 @@ import type { AppDeps, AppEnv } from "../types";
 const devLoginSchema = z.object({
   email: z.string().email(),
   name: z.string().min(1).max(120).optional(),
+});
+const demoSeedSchema = z.object({
+  role: z.enum(["owner", "customer"]).default("owner"),
 });
 
 const refreshSchema = z.object({ refreshToken: z.string().min(20).max(200) });
@@ -93,6 +98,40 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
     });
     const tokens = await issueSession(user.id);
     return c.json({ ...tokens, user: toPublicUser(user) });
+  });
+
+  /**
+   * Optional seeded demonstration accounts for offline/local evaluation when
+   * AUTH_PROVIDER=dev. Clearly isolated and refused in production.
+   */
+  app.post("/demo/seed", async (c) => {
+    if (config.authProvider !== "dev") throw new HttpError(404, "NOT_FOUND");
+    const { role } = parseBody(demoSeedSchema, await c.req.json());
+    const demoOwner = await upsertIdentity(db, {
+      provider: "dev",
+      subject: "owner@demo.khata.local",
+      email: "owner@demo.khata.local",
+      emailVerified: true,
+      name: "Sri Lakshmi Mill (Demo)",
+    });
+    const demoCustomer = await upsertIdentity(db, {
+      provider: "dev",
+      subject: "customer@demo.khata.local",
+      email: "customer@demo.khata.local",
+      emailVerified: true,
+      name: "Ravi Kumar (Demo)",
+    });
+    const existingBiz = await listBusinessesForUser(db, demoOwner.id);
+    const biz =
+      existingBiz[0] ?? (await createBusinessWithOwner(db, demoOwner.id, "Sri Lakshmi Rice Mill (Demo)"));
+    const existingRels = await listRelationshipsForUser(db, demoCustomer.id);
+    if (!existingRels.some((r) => r.businessId === biz.id)) {
+      await createRelationshipWithLedger(db, biz.id, demoCustomer.id);
+    }
+
+    const activeUser = role === "customer" ? demoCustomer : demoOwner;
+    const tokens = await issueSession(activeUser.id);
+    return c.json({ ...tokens, user: toPublicUser(activeUser), demo: true });
   });
 
   /**
@@ -274,6 +313,40 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
     });
     const tokens = await issueSession(user.id);
     return c.json({ ...tokens, user: toPublicUser(user) });
+  });
+
+  /**
+   * Optional seeded demonstration accounts for offline/local evaluation when
+   * AUTH_PROVIDER=dev. Clearly isolated and refused in production.
+   */
+  app.post("/demo/seed", async (c) => {
+    if (config.authProvider !== "dev") throw new HttpError(404, "NOT_FOUND");
+    const { role } = parseBody(demoSeedSchema, await c.req.json());
+    const demoOwner = await upsertIdentity(db, {
+      provider: "dev",
+      subject: "owner@demo.khata.local",
+      email: "owner@demo.khata.local",
+      emailVerified: true,
+      name: "Sri Lakshmi Mill (Demo)",
+    });
+    const demoCustomer = await upsertIdentity(db, {
+      provider: "dev",
+      subject: "customer@demo.khata.local",
+      email: "customer@demo.khata.local",
+      emailVerified: true,
+      name: "Ravi Kumar (Demo)",
+    });
+    const existingBiz = await listBusinessesForUser(db, demoOwner.id);
+    const biz =
+      existingBiz[0] ?? (await createBusinessWithOwner(db, demoOwner.id, "Sri Lakshmi Rice Mill (Demo)"));
+    const existingRels = await listRelationshipsForUser(db, demoCustomer.id);
+    if (!existingRels.some((r) => r.businessId === biz.id)) {
+      await createRelationshipWithLedger(db, biz.id, demoCustomer.id);
+    }
+
+    const activeUser = role === "customer" ? demoCustomer : demoOwner;
+    const tokens = await issueSession(activeUser.id);
+    return c.json({ ...tokens, user: toPublicUser(activeUser), demo: true });
   });
 
   app.post("/refresh", async (c) => {

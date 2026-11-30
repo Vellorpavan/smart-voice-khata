@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { createDraft, getDraftRow, updateDraft } from "../../data/drafts";
 import { getSummary } from "../../data/ledger";
@@ -6,7 +6,7 @@ import { requireLedgerAccess } from "../access";
 import { HttpError, parseBody } from "../errors";
 import { requireAuth } from "../middleware";
 import type { AppDeps, AppEnv } from "../types";
-import { resolveVoiceProviders } from "../../voice/providers";
+import { resolveVoiceProviders, TestRuleVoiceProvider } from "../../voice/providers";
 import { extractionToDraftInput, validateVoiceExtraction } from "../../voice/schema";
 import {
   ALLOWED_AUDIO_MIME_TYPES,
@@ -119,16 +119,11 @@ export function interpretDraftRoutes(deps: AppDeps): Hono<AppEnv> {
   const { db } = deps;
   app.use("*", requireAuth(deps.config, db));
 
-  app.post("/interpret", async (c) => {
-    const providers = resolveVoiceProviders(deps.config, deps.voice);
-    if (!providers) {
-      throw new HttpError(
-        503,
-        "VOICE_NOT_CONFIGURED",
-        "Voice interpretation provider is not configured. Use manual entry.",
-      );
-    }
-
+  async function runInterpret(
+    c: Context<AppEnv>,
+    extractor: { name: string; extract: (input: Parameters<TestRuleVoiceProvider["extractor"]["extract"]>[0]) => Promise<unknown> },
+    parserMode: string,
+  ) {
     const userId = c.get("userId");
     const body = parseBody(interpretSchema, await c.req.json());
     await requireLedgerAccess(db, body.ledgerId, userId, "write");
@@ -154,7 +149,7 @@ export function interpretDraftRoutes(deps: AppDeps): Hono<AppEnv> {
       }
     }
 
-    const rawExtraction = await providers.extractor.extract({
+    const rawExtraction = await extractor.extract({
       transcript: body.transcript,
       ...(selectedCustomerName ? { selectedCustomerName } : {}),
       currentBalancePaise: summary.balancePaise,
@@ -190,7 +185,7 @@ export function interpretDraftRoutes(deps: AppDeps): Hono<AppEnv> {
         payload: normalized.payload,
         uncertainties: normalized.uncertainties,
       });
-      return c.json({ draft: updated, extraction }, 200);
+      return c.json({ draft: updated, extraction, parser: parserMode }, 200);
     }
 
     const created = await createDraft(db, {
@@ -200,7 +195,26 @@ export function interpretDraftRoutes(deps: AppDeps): Hono<AppEnv> {
       payload: normalized.payload,
       uncertainties: normalized.uncertainties,
     });
-    return c.json({ draft: created, extraction }, 201);
+    return c.json({ draft: created, extraction, parser: parserMode }, 201);
+  }
+
+  app.post("/interpret", async (c) => {
+    const providers = resolveVoiceProviders(deps.config, deps.voice);
+    if (!providers) {
+      throw new HttpError(
+        503,
+        "VOICE_NOT_CONFIGURED",
+        "Voice interpretation provider is not configured. Use Wispr Flow / text entry or manual entry.",
+      );
+    }
+    return runInterpret(c, providers.extractor, providers.extractor.name);
+  });
+
+  app.post("/parse-text", async (c) => {
+    const providers = resolveVoiceProviders(deps.config, deps.voice);
+    const extractor = providers ? providers.extractor : new TestRuleVoiceProvider().extractor;
+    const parserMode = providers ? providers.extractor.name : "local_rule";
+    return runInterpret(c, extractor, parserMode);
   });
 
   return app;

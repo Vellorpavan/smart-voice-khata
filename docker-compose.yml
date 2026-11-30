@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: khata
+      POSTGRES_PASSWORD: khata_local_dev_password
+      POSTGRES_DB: khata
+    volumes:
+      - khata_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U khata -d khata"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${HOST_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: development
+      PORT: "3000"
+      DATABASE_URL: postgres://khata:khata_local_dev_password@db:5432/khata
+      JWT_SECRET: local-docker-dev-jwt-secret-change-in-production-32chars
+      AUTH_PROVIDER: dev
+      VOICE_PROVIDER: none
+      APP_ORIGIN: http://localhost:3000
+    healthcheck:
+      test: ["CMD-SHELL", "bun -e \"const r = await fetch('http://localhost:3000/health'); if (!r.ok) process.exit(1);\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  khata_pgdata:

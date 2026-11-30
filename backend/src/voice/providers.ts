@@ -160,18 +160,22 @@ export class TestRuleVoiceProvider implements VoiceProviderBundle {
         };
       }
 
-      // Purchase: e.g. "Ravi purchased 10 bags, each costing 200 rupees" or "10 bags at 250" or Telugu mixed
-      const qtyUnitMatch = /(\d+(?:\.\d+)?|ten|five|two)\s+(bags?|kgs?|litres?|pieces?|boxes?|packets?|dozens?|sacks?|bundles?)/i.exec(
-        t,
-      );
-      const priceMatch = /(?:at|costing|each|per\s+\w+|₹|rs\.?)\s*(\d+(?:\.\d+)?)/i.exec(t) ??
-        /(\d+(?:\.\d+)?)\s*(?:rupees|rs|each)/i.exec(t);
-      const teluguPrice = parseSpokenNumber(t.replace(qtyUnitMatch?.[0] ?? "", ""));
+      // Purchase: e.g. "Ravi purchased 10 bags, each costing 200 rupees" or "20 rice bags × ₹300"
+      const qtyUnitMatch =
+        /(\d+(?:\.\d+)?|one|two|three|four|five|ten|twenty)\s+(?:([a-zA-Z]{2,20})\s+)?(bags?|kgs?|litres?|pieces?|boxes?|packets?|dozens?|sacks?|bundles?)/i.exec(
+          t,
+        );
+      const cleanedForPrice = t.replace(/,/g, "");
+      const priceMatch =
+        /(?:at|costing|each|per\s+\w+|×|x|₹|rs\.?)\s*(\d+(?:\.\d+)?)/i.exec(cleanedForPrice) ??
+        /(\d+(?:\.\d+)?)\s*(?:rupees|rs|each)/i.exec(cleanedForPrice);
+      const teluguPrice = parseSpokenNumber(cleanedForPrice.replace(qtyUnitMatch?.[0] ?? "", ""));
 
       if (qtyUnitMatch) {
         const rawQty = qtyUnitMatch[1]!.toLowerCase();
         const qty = ENGLISH_NUMBERS[rawQty] ? String(ENGLISH_NUMBERS[rawQty]) : rawQty;
-        const unit = qtyUnitMatch[2]!.toLowerCase().replace(/s$/, "");
+        const itemWord = qtyUnitMatch[2]?.trim();
+        const unit = qtyUnitMatch[3]!.toLowerCase().replace(/s$/, "");
         const priceNum = priceMatch ? Number(priceMatch[1]) : teluguPrice;
         if (!priceNum || priceNum <= 0) {
           return {
@@ -179,11 +183,16 @@ export class TestRuleVoiceProvider implements VoiceProviderBundle {
             uncertainties: [{ field: "unitPricePaise", reason: "Item unit price is missing or unclear." }],
           };
         }
+        const desc = itemWord
+          ? `${itemWord[0]!.toUpperCase()}${itemWord.slice(1).toLowerCase()} ${unit === "bag" ? "bags" : unit}`
+          : unit === "bag"
+            ? "Rice bags"
+            : "Items";
         return {
           intent: "purchase",
           items: [
             {
-              description: `${unit === "bag" ? "Rice bags" : "Items"}`,
+              description: desc,
               quantityDecimal: qty,
               unit,
               unitPricePaise: String(Math.round(priceNum * 100)),
