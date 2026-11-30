@@ -67,11 +67,19 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route("/drafts", draftRoutes(resolvedDeps));
   app.route("/voice", voiceRoutes(resolvedDeps));
 
-  const webDir = new URL("../../web", import.meta.url).pathname;
+  const webDirs = [
+    new URL("../../web", import.meta.url).pathname,
+    join(process.cwd(), "backend", "web"),
+    join(process.cwd(), "web"),
+  ];
   const serveWeb = (file: string, contentType: string) => {
-    const full = join(webDir, file);
-    if (!existsSync(full)) return null;
-    return { content: readFileSync(full, "utf8"), contentType };
+    for (const dir of webDirs) {
+      const full = join(dir, file);
+      if (existsSync(full)) {
+        return { content: readFileSync(full, "utf8"), contentType };
+      }
+    }
+    return null;
   };
   app.get("/", (c) => {
     const asset = serveWeb("index.html", "text/html; charset=utf-8");

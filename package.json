@@ -1,0 +1,14 @@
+{
+  "name": "smart-voice-khata",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "hono": "^4.13.23",
+    "jose": "^6.2.18",
+    "postgres": "^4.1.1",
+    "qrcode": "^1.5.4",
+    "sarvamai": "^1.1.23",
+    "zod": "^4.6.7"
+  }
+}
