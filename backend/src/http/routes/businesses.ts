@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import QRCode from "qrcode";
+import { resolvePublicOrigin } from "../origin";
 import { z } from "zod";
 import { createOpaqueToken, hashToken } from "../../auth/tokens";
 import { getBusinessAnalytics, type AnalyticsPeriod } from "../../data/analytics";
@@ -91,7 +92,8 @@ export function businessRoutes(deps: AppDeps): Hono<AppEnv> {
       expiresAt,
     );
 
-    const inviteUrl = `${deps.config.appOrigin}/?invite=${encodeURIComponent(token)}`;
+    const origin = resolvePublicOrigin(c, deps.config.appOrigin);
+    const inviteUrl = `${origin}/?invite=${encodeURIComponent(token)}`;
     const qrSvg = await QRCode.toString(inviteUrl, {
       type: "svg",
       margin: 1,

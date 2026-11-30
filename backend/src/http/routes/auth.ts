@@ -26,6 +26,7 @@ import { createRelationshipWithLedger, listRelationshipsForUser } from "../../da
 import { toPublicUser, upsertIdentity } from "../../data/users";
 import { renderDevCallbackPage, renderSupabaseCallbackPage } from "../devCallbackPage";
 import { HttpError, parseBody } from "../errors";
+import { resolvePublicOrigin } from "../origin";
 import type { AppDeps, AppEnv } from "../types";
 
 const devLoginSchema = z.object({
@@ -265,7 +266,7 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
         "Supabase Auth is not configured. Set AUTH_PROVIDER=supabase, SUPABASE_URL, and SUPABASE_ANON_KEY.",
       );
     }
-    const redirectTo = `${config.appOrigin.replace(/\/$/, "")}/auth/supabase/callback`;
+    const redirectTo = `${resolvePublicOrigin(c, config.appOrigin)}/auth/supabase/callback`;
     const authorizationUrl = `${config.supabase.url}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`;
     if (c.req.query("mode") === "json") {
       return c.json({ authorizationUrl });
