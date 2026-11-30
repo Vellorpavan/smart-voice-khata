@@ -87,11 +87,15 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   });
   app.get("/app.js", (c) => {
     const asset = serveWeb("app.js", "application/javascript; charset=utf-8");
-    return asset ? c.body(asset.content, 200, { "content-type": asset.contentType }) : c.notFound();
+    return asset
+      ? c.body(asset.content, 200, { "content-type": asset.contentType, "cache-control": "public, max-age=300" })
+      : c.notFound();
   });
   app.get("/styles.css", (c) => {
     const asset = serveWeb("styles.css", "text/css; charset=utf-8");
-    return asset ? c.body(asset.content, 200, { "content-type": asset.contentType }) : c.notFound();
+    return asset
+      ? c.body(asset.content, 200, { "content-type": asset.contentType, "cache-control": "public, max-age=300" })
+      : c.notFound();
   });
 
   app.onError((error, c) => {

@@ -268,6 +268,27 @@ async function acceptPendingInviteIfAny() {
 }
 
 async function bootstrap() {
+  // Handle Supabase OAuth fallback redirect to `/` with `#access_token=...`
+  if (location.hash && location.hash.includes("access_token=")) {
+    const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
+    const supaToken = hashParams.get("access_token");
+    if (supaToken) {
+      try {
+        const res = await fetch("/auth/supabase/exchange", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ accessToken: supaToken }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || data.error || "Google sign-in failed");
+        saveAuth({ accessToken: data.accessToken, refreshToken: data.refreshToken });
+      } catch (e) {
+        state.error = e.message;
+      }
+      history.replaceState({}, "", location.pathname + location.search);
+    }
+  }
+
   try {
     state.mode = await apiFetch("/auth/mode");
   } catch {
@@ -428,6 +449,22 @@ async function startLedgerStream(ledgerId) {
   if (!state.auth?.accessToken) return;
   const abort = new AbortController();
   state.streamAbort = abort;
+
+  // On serverless hosts (e.g. Vercel), use lightweight periodic sync instead of holding an SSE lambda open.
+  if (location.hostname.endsWith(".vercel.app")) {
+    state.syncStatus = "Synced";
+    render();
+    const timer = setInterval(() => {
+      if (abort.signal.aborted || state.tab !== "ledger") {
+        clearInterval(timer);
+        return;
+      }
+      void refreshLedger().catch(() => {});
+    }, 12_000);
+    abort.signal.addEventListener("abort", () => clearInterval(timer), { once: true });
+    return;
+  }
+
   const afterSeq = state.ledgerSummary?.version ?? 0;
 
   try {
