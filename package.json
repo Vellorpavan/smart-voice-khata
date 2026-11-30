@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "build": "esbuild backend/src/http/vercelEntry.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/app.mjs"
+  },
   "dependencies": {
     "hono": "^4.13.23",
     "jose": "^6.2.18",
@@ -14,6 +17,7 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/qrcode": "^1.5.6",
+    "esbuild": "^0.25.0",
     "typescript": "^5.9.0"
   }
 }
