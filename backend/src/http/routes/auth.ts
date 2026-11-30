@@ -22,7 +22,7 @@ import {
   rotateSession,
 } from "../../data/sessions";
 import { toPublicUser, upsertIdentity } from "../../data/users";
-import { renderDevCallbackPage } from "../devCallbackPage";
+import { renderDevCallbackPage, renderSupabaseCallbackPage } from "../devCallbackPage";
 import { HttpError, parseBody } from "../errors";
 import type { AppDeps, AppEnv } from "../types";
 
@@ -33,6 +33,7 @@ const devLoginSchema = z.object({
 
 const refreshSchema = z.object({ refreshToken: z.string().min(20).max(200) });
 const exchangeSchema = z.object({ code: z.string().min(16).max(200) });
+const supabaseExchangeSchema = z.object({ accessToken: z.string().min(16).max(8192) });
 
 export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -67,6 +68,13 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
       refreshToken: refresh.token,
     };
   }
+
+  app.get("/mode", (c) =>
+    c.json({
+      authProvider: config.authProvider,
+      voiceProvider: config.voiceProvider,
+    }),
+  );
 
   /**
    * Development-only login stub. Never registered in production (config refuses
@@ -208,6 +216,64 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   app.get("/callback", (c) => {
     if (config.env === "production") throw new HttpError(404, "NOT_FOUND");
     return c.html(renderDevCallbackPage());
+  });
+
+  app.get("/supabase/start", (c) => {
+    if (config.authProvider !== "supabase" || !config.supabase.url) {
+      throw new HttpError(
+        503,
+        "SUPABASE_NOT_CONFIGURED",
+        "Supabase Auth is not configured. Set AUTH_PROVIDER=supabase, SUPABASE_URL, and SUPABASE_ANON_KEY.",
+      );
+    }
+    const redirectTo = `${config.appOrigin.replace(/\/$/, "")}/auth/supabase/callback`;
+    const authorizationUrl = `${config.supabase.url}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`;
+    if (c.req.query("mode") === "json") {
+      return c.json({ authorizationUrl });
+    }
+    return c.redirect(authorizationUrl, 302);
+  });
+
+  app.get("/supabase/callback", (c) => {
+    return c.html(renderSupabaseCallbackPage());
+  });
+
+  app.post("/supabase/exchange", async (c) => {
+    if (config.authProvider !== "supabase" || !config.supabase.url || !config.supabase.anonKey) {
+      throw new HttpError(503, "SUPABASE_NOT_CONFIGURED", "Supabase Auth is not configured.");
+    }
+    const { accessToken } = parseBody(supabaseExchangeSchema, await c.req.json());
+    const supaRes = await fetch(`${config.supabase.url}/auth/v1/user`, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        apikey: config.supabase.anonKey,
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!supaRes.ok) {
+      throw new HttpError(401, "INVALID_SUPABASE_TOKEN", "Supabase rejected the access token.");
+    }
+    const supaUser = (await supaRes.json()) as {
+      id?: string;
+      email?: string;
+      email_confirmed_at?: string | null;
+      user_metadata?: { full_name?: string; name?: string; avatar_url?: string; picture?: string };
+    };
+    if (!supaUser.id || !supaUser.email) {
+      throw new HttpError(401, "INVALID_SUPABASE_USER", "Supabase user record is missing id or email.");
+    }
+    const name = supaUser.user_metadata?.full_name || supaUser.user_metadata?.name;
+    const avatarUrl = supaUser.user_metadata?.avatar_url || supaUser.user_metadata?.picture;
+    const user = await upsertIdentity(db, {
+      provider: "supabase",
+      subject: supaUser.id,
+      email: supaUser.email.toLowerCase(),
+      emailVerified: Boolean(supaUser.email_confirmed_at),
+      ...(name ? { name } : {}),
+      ...(avatarUrl ? { avatarUrl } : {}),
+    });
+    const tokens = await issueSession(user.id);
+    return c.json({ ...tokens, user: toPublicUser(user) });
   });
 
   app.post("/refresh", async (c) => {

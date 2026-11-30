@@ -1,6 +1,8 @@
 import { Hono } from "hono";
+import QRCode from "qrcode";
 import { z } from "zod";
 import { createOpaqueToken, hashToken } from "../../auth/tokens";
+import { getBusinessAnalytics, type AnalyticsPeriod } from "../../data/analytics";
 import {
   createBusinessWithOwner,
   findBusinessForUser,
@@ -30,7 +32,7 @@ const acceptSchema = z.object({ token: z.string().min(16).max(200) });
 export function businessRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const { db } = deps;
-  app.use("*", requireAuth(deps.config));
+  app.use("*", requireAuth(deps.config, db));
 
   app.get("/", async (c) => {
     const businesses = await listBusinessesForUser(db, c.get("userId"));
@@ -43,8 +45,38 @@ export function businessRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ business: { ...business, role: "owner" } }, 201);
   });
 
+  app.get("/:id/analytics", async (c) => {
+    const businessId = c.req.param("id");
+    if (!z.string().uuid().safeParse(businessId).success) {
+      throw new HttpError(404, "NOT_FOUND", "Business not found.");
+    }
+    const membership = await findBusinessForUser(db, businessId, c.get("userId"));
+    if (!membership) throw new HttpError(404, "NOT_FOUND", "Business not found.");
+
+    const monthRaw = c.req.query("month");
+    if (monthRaw) {
+      const parsedMonth = parseBody(
+        z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "month must be YYYY-MM"),
+        monthRaw,
+      );
+      const analytics = await getBusinessAnalytics(db, businessId, "custom_month", new Date(), parsedMonth);
+      return c.json({ analytics });
+    }
+
+    const periodRaw = c.req.query("period") ?? "this_month";
+    const parsedPeriod = parseBody(
+      z.enum(["this_month", "last_30_days", "all_time"]),
+      periodRaw,
+    ) as AnalyticsPeriod;
+    const analytics = await getBusinessAnalytics(db, businessId, parsedPeriod);
+    return c.json({ analytics });
+  });
+
   app.post("/:id/invitations", async (c) => {
     const businessId = c.req.param("id");
+    if (!z.string().uuid().safeParse(businessId).success) {
+      throw new HttpError(404, "NOT_FOUND", "Business not found.");
+    }
     const membership = await findBusinessForUser(db, businessId, c.get("userId"));
     if (!membership) throw new HttpError(404, "NOT_FOUND", "Business not found.");
 
@@ -59,12 +91,22 @@ export function businessRoutes(deps: AppDeps): Hono<AppEnv> {
       expiresAt,
     );
 
+    const inviteUrl = `${deps.config.appOrigin}/?invite=${encodeURIComponent(token)}`;
+    const qrSvg = await QRCode.toString(inviteUrl, {
+      type: "svg",
+      margin: 1,
+      width: 220,
+      color: { dark: "#142F2A", light: "#FFFFFF" },
+    });
+
     // The raw token is returned exactly once; only its hash is stored.
     return c.json(
       {
         invitation: {
           id: invitation.id,
           token,
+          inviteUrl,
+          qrSvg,
           expiresAt: invitation.expires_at,
           intendedEmail: invitation.intended_email,
         },
@@ -79,7 +121,7 @@ export function businessRoutes(deps: AppDeps): Hono<AppEnv> {
 export function invitationRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const { db } = deps;
-  app.use("*", requireAuth(deps.config));
+  app.use("*", requireAuth(deps.config, db));
 
   app.post("/accept", async (c) => {
     const { token } = parseBody(acceptSchema, await c.req.json());

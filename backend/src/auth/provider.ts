@@ -1,5 +1,5 @@
 export interface AuthIdentity {
-  provider: "google" | "dev";
+  provider: "google" | "dev" | "supabase";
   /** Stable provider-side subject. */
   subject: string;
   email: string;

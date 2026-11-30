@@ -233,6 +233,63 @@ async function persistEvents(
   }
 }
 
+export async function commitCommandInTx(
+  tx: Db,
+  input: {
+    ledgerId: string;
+    actorUserId: string;
+    idempotencyKey: string;
+    body: CommandBody;
+    expectedVersion?: number;
+  },
+): Promise<CommitResult> {
+  const locked = await tx<{ id: string; version: number }[]>`
+    SELECT id, version FROM ledgers WHERE id = ${input.ledgerId} FOR UPDATE
+  `;
+  const ledgerRow = locked[0];
+  if (!ledgerRow) {
+    throw new LedgerError("EVENT_NOT_FOUND", "Ledger not found.");
+  }
+
+  const events = await loadEvents(tx, input.ledgerId);
+  const kernel = Ledger.replay(input.ledgerId, events, {
+    newEventId: () => crypto.randomUUID(),
+    now: () => new Date().toISOString(),
+  });
+
+  const command = { ...input.body, commandId: input.idempotencyKey } as Command;
+  const result = kernel.commit(command);
+  if (result.replayed) return result;
+
+  if (input.expectedVersion !== undefined && ledgerRow.version !== input.expectedVersion) {
+    throw new LedgerError(
+      "STALE_REVISION",
+      "Ledger has changed since this draft was reviewed.",
+      { expectedVersion: input.expectedVersion, currentVersion: ledgerRow.version },
+    );
+  }
+
+  await persistEvents(tx, input.ledgerId, result.events);
+  await tx`
+    UPDATE ledgers
+    SET version = ${result.sequence}, balance_paise = ${result.balancePaise.toString()}
+    WHERE id = ${input.ledgerId}
+  `;
+  await tx`
+    INSERT INTO commands (ledger_id, actor_id, idempotency_key, payload_hash, result_event_ids, result_balance_paise)
+    VALUES (
+      ${input.ledgerId}, ${input.actorUserId}, ${input.idempotencyKey},
+      ${hashPayload({ ledgerId: input.ledgerId, command })},
+      ${result.eventIds}, ${result.balancePaise.toString()}
+    )
+  `;
+  await tx`
+    INSERT INTO outbox (ledger_id, sequence, event_ids)
+    VALUES (${input.ledgerId}, ${result.sequence}, ${result.eventIds})
+  `;
+  return result;
+}
+
 export async function commitCommand(
   db: Db,
   input: {
@@ -240,44 +297,10 @@ export async function commitCommand(
     actorUserId: string;
     idempotencyKey: string;
     body: CommandBody;
+    expectedVersion?: number;
   },
 ): Promise<CommitResult> {
-  return db.begin(async (tx) => {
-    const locked = await tx`SELECT id FROM ledgers WHERE id = ${input.ledgerId} FOR UPDATE`;
-    if (locked.length === 0) {
-      throw new LedgerError("EVENT_NOT_FOUND", "Ledger not found.");
-    }
-
-    const events = await loadEvents(tx as unknown as Db, input.ledgerId);
-    const kernel = Ledger.replay(input.ledgerId, events, {
-      newEventId: () => crypto.randomUUID(),
-      now: () => new Date().toISOString(),
-    });
-
-    const command = { ...input.body, commandId: input.idempotencyKey } as Command;
-    const result = kernel.commit(command);
-    if (result.replayed) return result;
-
-    await persistEvents(tx as unknown as Db, input.ledgerId, result.events);
-    await tx`
-      UPDATE ledgers
-      SET version = ${result.sequence}, balance_paise = ${result.balancePaise.toString()}
-      WHERE id = ${input.ledgerId}
-    `;
-    await tx`
-      INSERT INTO commands (ledger_id, actor_id, idempotency_key, payload_hash, result_event_ids, result_balance_paise)
-      VALUES (
-        ${input.ledgerId}, ${input.actorUserId}, ${input.idempotencyKey},
-        ${hashPayload({ ledgerId: input.ledgerId, command })},
-        ${result.eventIds}, ${result.balancePaise.toString()}
-      )
-    `;
-    await tx`
-      INSERT INTO outbox (ledger_id, sequence, event_ids)
-      VALUES (${input.ledgerId}, ${result.sequence}, ${result.eventIds})
-    `;
-    return result;
-  }) as Promise<CommitResult>;
+  return db.begin((tx) => commitCommandInTx(tx as unknown as Db, input)) as Promise<CommitResult>;
 }
 
 export async function correctCommand(

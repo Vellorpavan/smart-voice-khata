@@ -12,7 +12,7 @@ import type { AppDeps, AppEnv } from "../types";
 export function relationshipRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const { db } = deps;
-  app.use("*", requireAuth(deps.config));
+  app.use("*", requireAuth(deps.config, db));
 
   app.get("/", async (c) => {
     const relationships = await listRelationshipsForUser(db, c.get("userId"));

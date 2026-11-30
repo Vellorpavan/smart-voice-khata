@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import {
   commitCommand,
@@ -9,7 +10,7 @@ import {
   type CorrectionBody,
 } from "../../data/ledger";
 import { requireLedgerAccess } from "../access";
-import { parseBody } from "../errors";
+import { HttpError, parseBody } from "../errors";
 import { requireAuth, requireIdempotencyKey } from "../middleware";
 import { serializeEvent, serializeResult } from "../serialize";
 import type { AppDeps, AppEnv } from "../types";
@@ -64,7 +65,7 @@ const eventsQuerySchema = z.object({
 export function ledgerRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const { db } = deps;
-  app.use("*", requireAuth(deps.config));
+  app.use("*", requireAuth(deps.config, db));
 
   app.get("/:id/summary", async (c) => {
     const ledgerId = c.req.param("id");
@@ -91,6 +92,68 @@ export function ledgerRoutes(deps: AppDeps): Hono<AppEnv> {
     });
   });
 
+  app.get("/:id/stream", async (c) => {
+    const ledgerId = c.req.param("id");
+    if (!z.string().uuid().safeParse(ledgerId).success) {
+      throw new HttpError(404, "NOT_FOUND", "Ledger not found.");
+    }
+    await requireLedgerAccess(db, ledgerId, c.get("userId"), "read");
+    const summary = await getSummary(db, ledgerId);
+    if (!summary) return c.json({ error: "NOT_FOUND" }, 404);
+
+    const afterRaw = c.req.query("after_sequence") ?? c.req.header("last-event-id");
+    const afterSequence = afterRaw !== undefined ? Number(afterRaw) : undefined;
+
+    return streamSSE(c, async (stream) => {
+      await stream.writeSSE({
+        event: "snapshot",
+        id: String(summary.version),
+        data: JSON.stringify({
+          ledgerId,
+          version: summary.version,
+          balancePaise: summary.balancePaise,
+        }),
+      });
+
+      if (
+        afterSequence !== undefined &&
+        Number.isInteger(afterSequence) &&
+        afterSequence >= 0 &&
+        afterSequence < summary.version
+      ) {
+        await stream.writeSSE({
+          event: "invalidate",
+          id: String(summary.version),
+          data: JSON.stringify({ ledgerId, sequence: summary.version, eventIds: [] }),
+        });
+      }
+
+      let closed = false;
+      const unsubscribe = deps.outboxHub?.subscribe(ledgerId, (evt) => {
+        if (closed) return;
+        void stream.writeSSE({
+          event: "invalidate",
+          id: String(evt.sequence),
+          data: JSON.stringify(evt),
+        });
+      });
+
+      const heartbeat = setInterval(() => {
+        if (closed) return;
+        void stream.writeSSE({ event: "ping", data: "" });
+      }, 25_000);
+
+      await new Promise<void>((resolve) => {
+        stream.onAbort(() => {
+          closed = true;
+          clearInterval(heartbeat);
+          unsubscribe?.();
+          resolve();
+        });
+      });
+    });
+  });
+
   app.post("/:id/commands", async (c) => {
     const ledgerId = c.req.param("id");
     const userId = c.get("userId");
@@ -101,6 +164,7 @@ export function ledgerRoutes(deps: AppDeps): Hono<AppEnv> {
     const body = { ...parsed, actorId: userId, currency: "INR" } as CommandBody;
 
     const result = await commitCommand(db, { ledgerId, actorUserId: userId, idempotencyKey, body });
+    if (!result.replayed) await deps.outboxHub?.publishPending(db);
     return c.json(serializeResult(result), result.replayed ? 200 : 201);
   });
 
@@ -119,6 +183,7 @@ export function ledgerRoutes(deps: AppDeps): Hono<AppEnv> {
     };
 
     const result = await correctCommand(db, { ledgerId, actorUserId: userId, idempotencyKey, body });
+    if (!result.replayed) await deps.outboxHub?.publishPending(db);
     return c.json(serializeResult(result), result.replayed ? 200 : 201);
   });
 

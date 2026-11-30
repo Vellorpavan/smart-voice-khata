@@ -56,7 +56,7 @@ export async function upsertIdentity(db: Db, identity: AuthIdentity): Promise<Us
 }
 
 export async function findUserById(db: Db, id: string): Promise<UserRow | null> {
-  const rows = await db<UserRow[]>`SELECT * FROM users WHERE id = ${id}`;
+  const rows = await db<UserRow[]>`SELECT * FROM users WHERE id = ${id} AND deleted_at IS NULL`;
   return rows[0] ?? null;
 }
 
@@ -70,8 +70,49 @@ export async function updateProfile(
       display_name = COALESCE(${patch.displayName ?? null}, display_name),
       language     = COALESCE(${patch.language ?? null}, language),
       updated_at   = now()
-    WHERE id = ${id}
+    WHERE id = ${id} AND deleted_at IS NULL
     RETURNING *
   `;
   return rows[0] ?? null;
+}
+
+export async function updateAvatar(
+  db: Db,
+  id: string,
+  avatarUrl: string,
+): Promise<UserRow | null> {
+  const rows = await db<UserRow[]>`
+    UPDATE users SET
+      avatar_url = ${avatarUrl},
+      updated_at = now()
+    WHERE id = ${id} AND deleted_at IS NULL
+    RETURNING *
+  `;
+  return rows[0] ?? null;
+}
+
+/**
+ * Soft-delete and anonymize PII while preserving users.id for immutable
+ * ledger_events foreign-key integrity. Revokes all active sessions & login codes.
+ */
+export async function anonymizeAndDeleteUser(db: Db, id: string): Promise<boolean> {
+  return db.begin(async (tx) => {
+    const placeholderEmail = `deleted-${id}@anonymized.local`;
+    const updated = await tx<{ id: string }[]>`
+      UPDATE users SET
+        email          = ${placeholderEmail},
+        email_verified = false,
+        display_name   = NULL,
+        avatar_url     = NULL,
+        auth_subject   = ${`deleted:${id}`},
+        deleted_at     = now(),
+        updated_at     = now()
+      WHERE id = ${id} AND deleted_at IS NULL
+      RETURNING id
+    `;
+    if (updated.length === 0) return false;
+    await tx`UPDATE sessions SET revoked_at = now() WHERE user_id = ${id} AND revoked_at IS NULL`;
+    await tx`DELETE FROM login_codes WHERE user_id = ${id}`;
+    return true;
+  }) as Promise<boolean>;
 }

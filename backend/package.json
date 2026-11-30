@@ -15,16 +15,21 @@
     "demo:google": "bun run scripts/google-flow-demo.ts",
     "demo:flow": "bun run scripts/walkthrough.ts",
     "demo:build": "bun run scripts/build-demo.ts",
-    "demo:verify": "bun run scripts/verify-demo.ts"
+    "demo:verify": "bun run scripts/verify-demo.ts",
+    "voice:benchmark": "bun run scripts/voice-benchmark.ts",
+    "verify:web": "bun run scripts/verify-full-web.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.2.0",
+    "@types/qrcode": "^1.5.6",
     "typescript": "^5.9.0"
   },
   "dependencies": {
     "hono": "^4.13.23",
     "jose": "^6.2.18",
     "postgres": "^4.1.1",
+    "qrcode": "^1.5.4",
+    "sarvamai": "^1.1.23",
     "zod": "^4.6.7"
   }
 }

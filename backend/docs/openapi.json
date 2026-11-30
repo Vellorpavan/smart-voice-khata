@@ -1,0 +1,100 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Smart Voice Khata API",
+    "version": "0.1.0",
+    "description": "Deterministic shared credit ledger API (INR, integer paise, event-sourced)."
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": { "summary": "Liveness check", "responses": { "200": { "description": "OK" } } }
+    },
+    "/auth/google/start": {
+      "get": { "summary": "Start Google OIDC PKCE flow", "responses": { "302": { "description": "Redirect to Google" }, "200": { "description": "JSON URL when mode=json" }, "429": { "description": "Rate limited" } } }
+    },
+    "/auth/google/callback": {
+      "get": { "summary": "Google OAuth callback issuing 60s single-use handoff code", "responses": { "302": { "description": "Redirect to APP_ORIGIN/auth/callback?code=..." } } }
+    },
+    "/auth/exchange": {
+      "post": { "summary": "Exchange 60s handoff code for access + refresh tokens", "responses": { "200": { "description": "Tokens issued" }, "410": { "description": "Invalid/expired code" }, "429": { "description": "Rate limited" } } }
+    },
+    "/auth/refresh": {
+      "post": { "summary": "Rotate refresh token", "responses": { "200": { "description": "Rotated tokens" }, "401": { "description": "Invalid/revoked" }, "429": { "description": "Rate limited" } } }
+    },
+    "/auth/logout": {
+      "post": { "summary": "Revoke refresh token", "responses": { "200": { "description": "Logged out" } } }
+    },
+    "/me": {
+      "get": { "security": [{ "bearerAuth": [] }], "summary": "Get current user profile", "responses": { "200": { "description": "User profile" } } },
+      "patch": { "security": [{ "bearerAuth": [] }], "summary": "Update displayName or language (en|te)", "responses": { "200": { "description": "Updated profile" } } },
+      "delete": { "security": [{ "bearerAuth": [] }], "summary": "Anonymize PII and revoke all sessions (R02/T13)", "responses": { "200": { "description": "Deleted" } } }
+    },
+    "/me/customer-summary": {
+      "get": { "security": [{ "bearerAuth": [] }], "summary": "Customer total due and per-business balances (R16)", "responses": { "200": { "description": "Customer summary" } } }
+    },
+    "/businesses": {
+      "get": { "security": [{ "bearerAuth": [] }], "summary": "List businesses for user", "responses": { "200": { "description": "Businesses" } } },
+      "post": { "security": [{ "bearerAuth": [] }], "summary": "Create business", "responses": { "201": { "description": "Created" } } }
+    },
+    "/businesses/{id}/analytics": {
+      "get": { "security": [{ "bearerAuth": [] }], "summary": "Owner analytics for period=this_month|last_30_days|all_time (R15)", "responses": { "200": { "description": "Analytics" }, "404": { "description": "Not found" } } }
+    },
+    "/businesses/{id}/invitations": {
+      "post": { "security": [{ "bearerAuth": [] }], "summary": "Create single-use invitation token", "responses": { "201": { "description": "Created" }, "429": { "description": "Rate limited" } } }
+    },
+    "/invitations/accept": {
+      "post": { "security": [{ "bearerAuth": [] }], "summary": "Accept invitation and create shared ledger", "responses": { "201": { "description": "Connected" }, "409": { "description": "Already connected" }, "410": { "description": "Invalid/expired" }, "429": { "description": "Rate limited" } } }
+    },
+    "/relationships": {
+      "get": { "security": [{ "bearerAuth": [] }], "summary": "List relationships", "responses": { "200": { "description": "Relationships" } } }
+    },
+    "/relationships/{id}": {
+      "get": { "security": [{ "bearerAuth": [] }], "summary": "Get relationship detail", "responses": { "200": { "description": "Detail" }, "404": { "description": "Not found" } } }
+    },
+    "/relationships/{id}/disconnect": {
+      "post": { "security": [{ "bearerAuth": [] }], "summary": "Revoke relationship (blocks writes, preserves history)", "responses": { "200": { "description": "Revoked" } } }
+    },
+    "/ledgers/{id}/summary": {
+      "get": { "security": [{ "bearerAuth": [] }], "summary": "Get ledger version and balancePaise", "responses": { "200": { "description": "Summary" } } }
+    },
+    "/ledgers/{id}/events": {
+      "get": { "security": [{ "bearerAuth": [] }], "summary": "Cursor-paginated ledger events", "responses": { "200": { "description": "Events page" } } }
+    },
+    "/ledgers/{id}/stream": {
+      "get": { "security": [{ "bearerAuth": [] }], "summary": "Authorized SSE invalidation stream with snapshot & after_sequence catch-up", "responses": { "200": { "description": "text/event-stream" }, "404": { "description": "Not found" } } }
+    },
+    "/ledgers/{id}/commands": {
+      "post": { "security": [{ "bearerAuth": [] }], "summary": "Commit purchase, payment, or settle_all (requires Idempotency-Key)", "responses": { "201": { "description": "Committed" }, "200": { "description": "Idempotent replay" }, "409": { "description": "Conflict / stale version / duplicate key mismatch" }, "422": { "description": "Validation or policy rejection" } } }
+    },
+    "/ledgers/{id}/corrections": {
+      "post": { "security": [{ "bearerAuth": [] }], "summary": "Atomic reversal + replacement (requires Idempotency-Key)", "responses": { "201": { "description": "Corrected" }, "200": { "description": "Idempotent replay" }, "409": { "description": "Already reversed / conflict" }, "422": { "description": "Negative balance / validation" } } }
+    },
+    "/ledgers/{id}/drafts": {
+      "get": { "security": [{ "bearerAuth": [] }], "summary": "List open drafts for owner/staff", "responses": { "200": { "description": "Drafts" }, "403": { "description": "Forbidden for customer" } } },
+      "post": { "security": [{ "bearerAuth": [] }], "summary": "Create server-scoped draft (revision 1)", "responses": { "201": { "description": "Draft preview" }, "422": { "description": "Validation error" } } }
+    },
+    "/drafts/{draftId}": {
+      "get": { "security": [{ "bearerAuth": [] }], "summary": "Get draft preview", "responses": { "200": { "description": "Draft preview" }, "404": { "description": "Not found" } } },
+      "patch": { "security": [{ "bearerAuth": [] }], "summary": "Edit draft (increments revision, recalculates preview)", "responses": { "200": { "description": "Updated draft" }, "409": { "description": "Draft closed" }, "410": { "description": "Draft expired" } } },
+      "delete": { "security": [{ "bearerAuth": [] }], "summary": "Cancel/discard open draft", "responses": { "200": { "description": "Cancelled" } } }
+    },
+    "/drafts/{draftId}/confirm": {
+      "post": { "security": [{ "bearerAuth": [] }], "summary": "Confirm draft revision & expected ledger version (requires Idempotency-Key)", "responses": { "201": { "description": "Committed" }, "409": { "description": "Stale draft revision or stale ledger version" }, "410": { "description": "Draft expired" }, "422": { "description": "Unclear fields remain or policy rejection" } } }
+    },
+    "/voice/transcribe": {
+      "post": { "security": [{ "bearerAuth": [] }], "summary": "Transcribe bounded audio (<=10MB, <=60s) with explicit consent", "responses": { "200": { "description": "Transcript & languageDetected" }, "422": { "description": "Consent/size/MIME/duration validation" }, "429": { "description": "Rate limited" }, "503": { "description": "Voice provider not configured" } } }
+    },
+    "/drafts/interpret": {
+      "post": { "security": [{ "bearerAuth": [] }], "summary": "Interpret transcript into a server-scoped draft (never auto-commits)", "responses": { "201": { "description": "Created draft" }, "200": { "description": "Updated draft" }, "422": { "description": "Invalid extraction" }, "503": { "description": "Voice provider not configured" } } }
+    }
+  }
+}

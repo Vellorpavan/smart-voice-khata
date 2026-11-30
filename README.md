@@ -1,75 +1,131 @@
 # Smart Voice Khata
 
-A deterministic, shared credit ledger for Indian business owners and their
-customers. Voice-first is the goal; the ledger is the foundation.
-
-## What exists today
-
-| Piece | State |
-|---|---|
-| Ledger kernel (TypeScript) | Implemented, 112 tests |
-| HTTP API + PostgreSQL | Implemented, real-Postgres integration tests |
-| Google sign-in | Implemented, credentials wired; browser consent not yet performed by a human |
-| End-to-end walkthrough over live HTTP | 17 steps, all passing |
-| Browser demo (GitHub Pages) | Live, 13 checks in headless Chrome |
-| Flutter mobile app | Not started — toolchain not installed |
-| Voice input | Not started — provider not selected |
-
-**Try the demo:** https://vellorpavan.github.io/smart-voice-khata/
-
-The demo runs the real ledger kernel in your browser. Same money rules, same
-rejections, same reversal-and-replacement corrections as the server. It is
-single-device with no login — it is a demonstration of the ledger, not the
-multi-user product.
-
-```bash
-cd backend
-bun install
-bun test           # 112 tests
-bun run demo:flow  # 17-step product walkthrough over live HTTP
-bun run demo:build # rebuild docs/ for Pages
-bun run demo:verify# 13 checks in headless Chrome
-```
-
-See `STATE.md` for the gate ledger and the current blockers.
+A **deterministic, shared credit ledger** for Indian business owners and their customers — with **Telugu/English/mixed voice entry** (Sarvam AI), **Supabase PostgreSQL + Google Auth**, **realtime SSE sync**, **profile photos**, and a **mobile-first web app**.
 
 ---
 
-## Specification v0.1 — proposed baseline
+## Architecture Overview
 
-## Vision
-Make business accounting as simple as speaking naturally in your own language.
-One mobile application for business owners (sender) and customers (receiver), replacing handwritten credit ledgers with a shared, chronological, voice-first ledger. Target grocery stores, rice mills, flour mills and other local businesses, especially rural India.
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                         Mobile-First Web App                            │
+│              backend/web/ (index.html, styles.css, app.js)              │
+│  • Owner & Customer Views   • Profile Photo Upload (256×256 JPEG)       │
+│  • QR Invite + Camera Scan  • Telugu/English Voice + Web Speech TTS     │
+│  • Date-Grouped Ledger      • Monthly Analytics + Custom Month Picker   │
+└───────────────────────────────────┬─────────────────────────────────────┘
+                                    │ HTTPS / SSE (/ledgers/:id/stream)
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│                      Bun + Hono API Server (backend/)                   │
+│                                                                         │
+│  Auth Layer (src/http/routes/auth.ts)                                   │
+│    • Supabase Auth (Google OAuth -> /auth/supabase/start & /exchange)   │
+│    • Direct Google OAuth2 + PKCE (/auth/google/start & /callback)       │
+│    • JWT Access Tokens + Rotating Refresh Sessions                      │
+│                                                                         │
+│  Voice AI Guardrail (src/voice/)                                        │
+│    • Sarvam saaras:v4 STT + sarvam-105b-conversations extraction        │
+│    • Strict Zod schema validation -> Server Drafts (never auto-commits) │
+│                                                                         │
+│  Deterministic Ledger Kernel (src/ledger/ & src/data/ledger.ts)         │
+│    • Integer BigInt paise arithmetic (INR)                              │
+│    • Append-only events + Idempotency keys + Reversal-based corrections │
+│    • Policy enforcement (only owner/staff can write; customer read-only)│
+└───────────────────────────────────┬─────────────────────────────────────┘
+                                    │ postgres.js (SSL)
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│                    Supabase PostgreSQL (vofyayekusefujgodbsx)           │
+│   users • sessions • businesses • memberships • relationships           │
+│   invitations • ledgers • ledger_events • purchase_lines • drafts       │
+│   commands • outbox • login_codes • oauth_states                        │
+└─────────────────────────────────────────────────────────────────────────┘
+```
 
-## Source of truth
-Read AGENTS.md, requirements.md, rules.md, ledger.md, voice-ai.md, architecture.md, ui-design.md, agent-workflow.md, testing.md and STATE.md before implementation. Designs are proposed references, not an existing application. Requirement IDs are stable. MUST means required; PROPOSED is a decision needing confirmation or validation. No implementation, deployment or integration is claimed.
+---
 
-## Core demonstration
-1. Register/sign in, create profiles, connect business and customer through QR, verified phone or invitation.
-2. Owner opens Ravi's ledger and speaks: "Ravi purchased 10 bags, each costing 200 rupees."
-3. Preview 10 × ₹200 = ₹2,000; owner says "Actually 250 per bag." Preview becomes ₹2,500.
-4. Confirm: both parties see the same ledger entry, item/quantity/rate/date/time at left, amount at right.
-5. Later enter another purchase for ₹1,500 (example: 3 bags × ₹500); balance ₹4,000.
-6. Speak "Today he paid 3,000 through PhonePe." Confirm payment: balance ₹1,000.
-7. Record remaining ₹1,000 payment, confirm; balance ₹0. Both sides see the same history.
-8. Reopen app, refresh, and compare the two balances and event IDs.
+## Key Features
 
-## Boundary
-This records transactions; it does not move money, access bank accounts, verify PhonePe payments, issue tax invoices or guarantee debt recovery. Voice is optional; manual input remains fully functional. No silent financial writes.
+| Module | What it does |
+|---|---|
+| **Deterministic Shared Ledger** | Append-only event-sourced ledger in integer paise (`BigInt`). Corrections create atomic reversal + replacement pairs. |
+| **Voice-First (Telugu / English)** | Records `audio/webm` / `video/webm`, transcribes via Sarvam `saaras:v4`, extracts structured items/payments via `sarvam-105b-conversations`, validates with `.strict()` Zod, and stages a draft for human confirmation. |
+| **Running Balance & Settled History** | Shows purchase subtotals (`Total: ₹X`), payment math (`₹X − ₹Y → Bal ₹Z`), and collapses settled cycles when balance reaches `₹0`. |
+| **Profile Photos** | Camera/gallery upload cropped to 256×256 JPEG (`POST /me/avatar`), shown on customer cards, business cards, and ledger headers so users can identify faces immediately. |
+| **QR Connect & Realtime Sync** | Single-use QR / link invitations (`48h` expiry) and live Server-Sent Events (`GET /ledgers/:id/stream`) so owner and customer see updates instantly. |
+| **Analytics + Month Picker** | Homepage always tracks **This month** (resets to `₹0` on a new month); **Analytics** lets you pick any historical month (`?month=YYYY-MM`) or preset (`this_month`, `last_30_days`, `all_time`). |
 
-## Start in OpenCode
-Place the extracted folder at the repository root (or merge only after checking existing files). Open the folder in OpenCode. Read AGENTS.md. Ask for preflight only:
-"Read the complete specification pack and design references. Discover my installed agents and skills (including ECC and GStack if available). Report actual capabilities, conflicts, proposed stack, support matrix, implementation phases and blockers. Do not code until I approve the plan."
-After approval, implement one gated slice at a time. Never overwrite existing repository files without review.
+---
 
-## References (verified documentation links)
-- https://opencode.ai/docs/instructions
-- https://opencode.ai/docs/skills
-- https://opencode.ai/docs/agents
-- https://opencode.ai/docs/permissions/
-- https://docs.flutter.dev/reference/supported-platforms
-- https://docs.flutter.dev/ui/adaptive-responsive/
-- https://docs.flutter.dev/ui/adaptive-responsive/safearea-mediaquery
-- https://developer.android.com/guide/topics/ui/accessibility/apps
-- https://developer.apple.com/design/human-interface-guidelines/accessibility
-Check installed versions and current official provider docs before choosing dependencies or APIs.
+## Quick Start (Local + Supabase)
+
+### 1. Configure Environment
+```bash
+cd backend
+cp .env.example .env
+```
+Fill in `backend/.env`:
+- `DATABASE_URL` — Your Supabase PostgreSQL connection string (from Supabase Dashboard → **Project Settings → Database → Connection string**).
+- `AUTH_PROVIDER=supabase`
+- `SUPABASE_URL=https://vofyayekusefujgodbsx.supabase.co`
+- `SUPABASE_ANON_KEY=...`
+- `SARVAM_API_KEY=...` (for Telugu/English voice transcription & extraction)
+- `JWT_SECRET=...` (generate with `openssl rand -base64 48`)
+
+### 2. Configure Google OAuth in Supabase
+1. In **Supabase Dashboard → Authentication → Providers → Google**, enable Google and paste your Google Client ID & Client Secret.
+2. In **Authentication → URL Configuration**, add Redirect URLs:
+   - `http://localhost:8787/auth/supabase/callback` (local)
+   - `https://<your-deployed-domain>/auth/supabase/callback` (production)
+
+### 3. Install, Migrate & Run
+```bash
+cd backend
+bun install
+bun run migrate
+bun run dev
+```
+Open `http://localhost:8787`.
+
+---
+
+## Verification & Tests
+
+```bash
+cd backend
+./node_modules/.bin/tsc --noEmit   # TypeScript type check
+bun test                           # 126 unit & integration tests
+bun run verify:web                 # 7-step full-stack HTTP + SSE + Voice E2E
+bun run voice:benchmark            # 8-case voice extraction benchmark
+```
+
+---
+
+## Repository Structure
+
+```
+book/
+├── README.md                  # Project overview & setup
+├── STATE.md                   # Verification & gate ledger
+├── backend/
+│   ├── migrations/            # SQL schema migrations (001–003)
+│   ├── src/
+│   │   ├── auth/              # JWT, PKCE, Google OAuth providers
+│   │   ├── data/              # PostgreSQL queries (ledger, analytics, users, drafts)
+│   │   ├── db/                # postgres.js client (auto-SSL for Supabase) & migrator
+│   │   ├── http/              # Hono app, routes, rate limiter, CSP headers
+│   │   ├── ledger/            # Pure deterministic paise math & state machine
+│   │   └── voice/             # Sarvam AI client + strict Zod extraction schemas
+│   ├── web/                   # Mobile-first SPA (HTML/CSS/JS)
+│   ├── scripts/               # E2E, voice benchmark, doctor scripts
+│   └── tests/                 # 15 test suites (126 tests)
+└── docs/                      # Architecture & deployment references
+```
+
+---
+
+## Boundary & Safety
+- Records credit transactions; **does not** move money, access bank accounts, or verify UPI/PhonePe transfers.
+- **No silent AI writes**: voice extraction only populates a server draft (`open`); only an explicit user-confirmed deterministic command writes to `ledger_events`.
+- Customer role is read-only at the policy layer (`canWrite = false`).

@@ -81,6 +81,9 @@ export async function listRelationshipsForUser(
       r.customer_user_id AS "customerUserId",
       cu.display_name AS "customerName",
       cu.email        AS "customerEmail",
+      cu.avatar_url   AS "customerAvatarUrl",
+      m.role          AS "myRole",
+      COALESCE(m.role IN ('owner', 'staff') AND r.status = 'active', false) AS "canWrite",
       l.id            AS "ledgerId",
       l.balance_paise::text AS "balancePaise",
       l.version
@@ -88,11 +91,9 @@ export async function listRelationshipsForUser(
     JOIN businesses b ON b.id = r.business_id
     JOIN users cu ON cu.id = r.customer_user_id
     JOIN ledgers l ON l.relationship_id = r.id
+    LEFT JOIN memberships m ON m.business_id = b.id AND m.user_id = ${userId}
     WHERE r.customer_user_id = ${userId}
-       OR EXISTS (
-         SELECT 1 FROM memberships m
-         WHERE m.business_id = b.id AND m.user_id = ${userId}
-       )
+       OR m.user_id IS NOT NULL
     ORDER BY b.display_name, cu.display_name
   `;
 }
