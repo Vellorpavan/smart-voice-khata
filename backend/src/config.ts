@@ -12,11 +12,12 @@ const envSchema = z.object({
   SUPABASE_URL: z.string().url().optional(),
   SUPABASE_ANON_KEY: z.string().optional(),
   APP_ORIGIN: z.string().default("http://localhost:8787"),
-  VOICE_PROVIDER: z.enum(["none", "test_rule", "http", "sarvam"]).default("none"),
+  VOICE_PROVIDER: z.enum(["none", "test_rule", "http", "sarvam", "gnani"]).default("none"),
   VOICE_STT_URL: z.string().optional(),
   VOICE_EXTRACT_URL: z.string().optional(),
   VOICE_API_KEY: z.string().optional(),
   SARVAM_API_KEY: z.string().optional(),
+  GNANI_API_KEY: z.string().optional(),
 });
 
 export type AppConfig = {
@@ -28,8 +29,8 @@ export type AppConfig = {
   google: { clientId?: string; clientSecret?: string; redirectUri: string };
   supabase: { url?: string; anonKey?: string };
   appOrigin: string;
-  voiceProvider: "none" | "test_rule" | "http" | "sarvam";
-  voice: { sttUrl?: string; extractUrl?: string; apiKey?: string; sarvamApiKey?: string };
+  voiceProvider: "none" | "test_rule" | "http" | "sarvam" | "gnani";
+  voice: { sttUrl?: string; extractUrl?: string; apiKey?: string; sarvamApiKey?: string; gnaniApiKey?: string };
 };
 
 const DEV_SECRET = "dev-only-secret-change-me-0123456789abcdef";
@@ -71,6 +72,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (parsed.VOICE_PROVIDER === "sarvam" && !parsed.SARVAM_API_KEY) {
     throw new Error("VOICE_PROVIDER=sarvam requires SARVAM_API_KEY.");
   }
+  if (parsed.VOICE_PROVIDER === "gnani" && !parsed.GNANI_API_KEY) {
+    throw new Error("VOICE_PROVIDER=gnani requires GNANI_API_KEY.");
+  }
 
   return {
     env: parsed.NODE_ENV,
@@ -94,6 +98,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       ...(parsed.VOICE_EXTRACT_URL ? { extractUrl: parsed.VOICE_EXTRACT_URL } : {}),
       ...(parsed.VOICE_API_KEY ? { apiKey: parsed.VOICE_API_KEY } : {}),
       ...(parsed.SARVAM_API_KEY ? { sarvamApiKey: parsed.SARVAM_API_KEY } : {}),
+      ...(parsed.GNANI_API_KEY ? { gnaniApiKey: parsed.GNANI_API_KEY } : {}),
     },
   };
 }

@@ -1,5 +1,6 @@
 import type { AppConfig } from "../config";
 import { HttpError } from "../http/errors";
+import { GnaniVoiceProvider } from "./gnani";
 import { SarvamVoiceProvider } from "./sarvam";
 import type {
   ExtractInput,
@@ -321,6 +322,9 @@ export function resolveVoiceProviders(
   if (config.voiceProvider === "test_rule") return new TestRuleVoiceProvider();
   if (config.voiceProvider === "sarvam" && config.voice.sarvamApiKey) {
     return new SarvamVoiceProvider(config.voice.sarvamApiKey);
+  }
+  if (config.voiceProvider === "gnani" && config.voice.gnaniApiKey) {
+    return new GnaniVoiceProvider({ apiKey: config.voice.gnaniApiKey });
   }
   if (config.voiceProvider === "http" && config.voice.sttUrl && config.voice.extractUrl) {
     return new HttpVoiceProvider({

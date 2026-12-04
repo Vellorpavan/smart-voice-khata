@@ -31,7 +31,7 @@ A **deterministic, shared credit ledger** for Indian business owners and their c
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                     Bun + Hono API Server (backend/)                    │
 │  • Auth: Zero-secret Dev/Demo | Supabase Google OAuth | Direct Google   │
-│  • Voice / Text Guardrail: Sarvam AI (optional) or Local Rule Parser    │
+│  • Voice / Text Guardrail: Gnani AI (optional) or Local Rule Parser     │
 │    -> Strict Zod schema -> Server Drafts (never auto-commits)           │
 │  • Deterministic Ledger Kernel: BigInt paise, Idempotency-Key,          │
 │    Reversal + Replacement corrections, Role & Tenant Policy Enforcement │
@@ -54,7 +54,7 @@ A **deterministic, shared credit ledger** for Indian business owners and their c
 - **Database:** PostgreSQL 17 (`postgres` / `postgres.js`, forward-only SQL migrations)
 - **Frontend:** Vanilla HTML/CSS/JS mobile-first SPA (430px frame, responsive, light/dark theme, Web Speech API TTS)
 - **Containerization:** Docker + Docker Compose (`postgres:17-alpine` + `oven/bun:1-alpine`)
-- **Optional Integrations:** Wispr Flow (OS dictation into text inputs), Sarvam AI (`saaras:v4` + `sarvam-105b-conversations`), Supabase Auth (Google OAuth)
+- **Optional Integrations:** Wispr Flow (OS dictation into text inputs), Gnani AI, Supabase Auth (Google OAuth)
 
 ---
 
@@ -100,7 +100,7 @@ When running in default local/Docker mode (`AUTH_PROVIDER=dev`), the welcome scr
 4. Click **Preview** (or press `Enter`). When no external AI key is configured, the app routes your text to its **offline deterministic local parser** (`POST /drafts/parse-text`) and opens the **Review** card showing `20 × ₹300 = ₹6,000`.
 5. To test a correction before saving, type or dictate `"Actually 250 per bag"` in the correction box and click **Apply** — the preview updates to `₹5,000` before you click **Confirm & Save**.
 
-> **Note:** Audio mic recording (`POST /voice/transcribe`) requires an external speech provider (`VOICE_PROVIDER=sarvam` + `SARVAM_API_KEY`). If unconfigured, the app fails gracefully and directs you to Wispr Flow / Text entry or Manual Entry.
+> **Note:** Audio mic recording (`POST /voice/transcribe`) requires an external speech provider (`VOICE_PROVIDER=gnani` + `GNANI_API_KEY`). If unconfigured, the app fails gracefully and directs you to Wispr Flow / Text entry or Manual Entry.
 
 ---
 
@@ -114,9 +114,9 @@ See [`.env.example`](.env.example) for all supported variables. The app starts w
 | `DATABASE_URL` | `postgres://khata:...@db:5432/khata` | PostgreSQL connection string (SSL auto-enabled for `supabase.co`) |
 | `JWT_SECRET` | Local dev secret | 32+ char signing secret for access tokens |
 | `AUTH_PROVIDER` | `dev` | `dev` (zero-secret + demo), `supabase` (Google via Supabase), or `google` |
-| `VOICE_PROVIDER` | `none` | `none` (offline local parser + manual), `test_rule`, or `sarvam` |
+| `VOICE_PROVIDER` | `none` | `none` (offline local parser + manual), `test_rule`, or `gnani` |
 | `APP_ORIGIN` | `http://localhost:3000` | Public origin for CORS and OAuth callbacks |
-| `SARVAM_API_KEY` | *(unset)* | Optional Sarvam AI key for Telugu/English audio transcription |
+| `GNANI_API_KEY` | *(unset)* | Optional Gnani AI key for Telugu/English audio transcription |
 | `SUPABASE_URL` / `SUPABASE_ANON_KEY` | *(unset)* | Optional Supabase Auth settings when `AUTH_PROVIDER=supabase` |
 
 ---
@@ -135,7 +135,7 @@ See [`.env.example`](.env.example) for all supported variables. The app starts w
 
 ## Known Limitations
 
-- **External Voice AI (`SARVAM_API_KEY`) & Google OAuth:** Disabled by default in zero-secret Docker mode; audio mic transcription requires a Sarvam API key, while Wispr Flow text dictation and manual entry work fully offline.
+- **External Voice AI (`GNANI_API_KEY`) & Google OAuth:** Disabled by default in zero-secret Docker mode; audio mic transcription requires a Gnani API key, while Wispr Flow text dictation and manual entry work fully offline.
 - **Flutter Mobile Client:** Not included in this Docker prototype; the responsive web UI serves mobile viewports (`320px`–`430px`) and desktop browsers.
 - **Boundary:** Records credit transactions only; does not move money, connect to bank APIs, or verify UPI/PhonePe transfers.
 

@@ -580,14 +580,14 @@ async function toggleRecording(isCorrection = false) {
 
   if (state.mode.voiceProvider === "none") {
     state.error =
-      "External speech AI (SARVAM_API_KEY) is not configured. Use the Wispr Flow / Text box below or 'Enter manually'.";
+      "External speech AI (GNANI_API_KEY) is not configured. Use the Wispr Flow / Text box below or 'Enter manually'.";
     render();
     return;
   }
 
   if (!state.voiceConsentGranted) {
     const ok = confirm(
-      "Allow Smart Voice Khata to record your voice and send the audio clip (max 60s) to Sarvam AI for transcription?",
+      "Allow Smart Voice Khata to record your voice and send the audio clip (max 60s) to Gnani AI for transcription?",
     );
     if (!ok) return;
     state.voiceConsentGranted = true;
@@ -686,7 +686,7 @@ function render() {
   root.innerHTML = `
     ${state.error ? `<div class="error-banner" role="alert">${esc(state.error)}</div>` : ""}
     ${state.recording ? `<div class="status-banner row" role="status"><span>🔴 Listening… Speak now</span><button id="banner-stop-btn" class="btn-danger" style="min-height:36px;padding:6px 12px;">Stop</button></div>` : ""}
-    ${state.busy ? `<div class="status-banner" role="status"><span>⏳</span><span>Processing with Sarvam AI…</span></div>` : ""}
+    ${state.busy ? `<div class="status-banner" role="status"><span>⏳</span><span>Processing with Gnani AI…</span></div>` : ""}
     ${bodyHtml}
     ${showNav ? renderBottomNav() : ""}
   `;
