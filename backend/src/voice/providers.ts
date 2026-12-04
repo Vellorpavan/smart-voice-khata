@@ -32,6 +32,83 @@ const ENGLISH_NUMBERS: Record<string, number> = {
   hundred: 100,
 };
 
+const QTY_UNIT_PATTERN =
+  /(\d+(?:\.\d+)?|one|two|three|four|five|ten|twenty)\s+(?:([a-zA-Z]{2,20})\s+)?(bags?|kgs?|litres?|pieces?|boxes?|packets?|dozens?|sacks?|bundles?)/i;
+
+const QTY_UNIT_SPLIT_LOOKAHEAD =
+  /(?=\b(?:\d+(?:\.\d+)?|one|two|three|four|five|ten|twenty)\s+(?:[a-zA-Z]{2,20}\s+)?(?:bags?|kgs?|litres?|pieces?|boxes?|packets?|dozens?|sacks?|bundles?)\b)/i;
+
+const NON_PRODUCT_WORDS = new Set(["at", "costing", "each", "per", "rupees", "rs", "total", "for", "of"]);
+
+type ExtractedPurchaseItem = {
+  description: string;
+  quantityDecimal: string;
+  unit: string;
+  unitPricePaise: string;
+};
+
+function extractPurchaseSegment(segment: string): ExtractedPurchaseItem | null | "missing_price" {
+  const qtyUnitMatch = QTY_UNIT_PATTERN.exec(segment);
+  if (!qtyUnitMatch) return null;
+
+  const rawQty = qtyUnitMatch[1]!.toLowerCase();
+  const qty = ENGLISH_NUMBERS[rawQty] ? String(ENGLISH_NUMBERS[rawQty]) : rawQty;
+  const unit = qtyUnitMatch[3]!.toLowerCase().replace(/s$/, "");
+
+  let itemWord = qtyUnitMatch[2]?.trim();
+  if (!itemWord) {
+    const afterQtyUnit = segment.slice(qtyUnitMatch.index + qtyUnitMatch[0].length);
+    const afterWordMatch = /^\s+([a-zA-Z]{2,20})\b/.exec(afterQtyUnit);
+    if (afterWordMatch && !NON_PRODUCT_WORDS.has(afterWordMatch[1]!.toLowerCase())) {
+      itemWord = afterWordMatch[1]!.trim();
+    }
+  }
+
+  const cleanedForPrice = segment.replace(/,/g, "");
+  const priceMatch =
+    /(?:at|costing|each|per\s+\w+|×|x|₹|rs\.?)\s*(\d+(?:\.\d+)?)/i.exec(cleanedForPrice) ??
+    /(\d+(?:\.\d+)?)\s*(?:rupees|rs|each)/i.exec(cleanedForPrice);
+  const teluguPrice = parseSpokenNumber(cleanedForPrice.replace(qtyUnitMatch[0], ""));
+  const priceNum = priceMatch ? Number(priceMatch[1]) : teluguPrice;
+  if (!priceNum || priceNum <= 0) {
+    return "missing_price";
+  }
+
+  const desc = itemWord
+    ? `${itemWord[0]!.toUpperCase()}${itemWord.slice(1).toLowerCase()} ${unit === "bag" ? "bags" : unit}`
+    : unit === "bag"
+      ? "Rice bags"
+      : "Items";
+
+  return {
+    description: desc,
+    quantityDecimal: qty,
+    unit,
+    unitPricePaise: String(Math.round(priceNum * 100)),
+  };
+}
+
+function splitPurchaseSegments(text: string): string[] {
+  const globalQtyUnit = new RegExp(QTY_UNIT_PATTERN.source, "gi");
+  const matches = text.match(globalQtyUnit);
+  if (!matches || matches.length <= 1) {
+    return [text];
+  }
+  const bySeparator = text.split(/\s*(?:,|\band\b|మరియు)\s*/i).filter((s) => s.trim().length > 0);
+  const segments: string[] = [];
+  for (const part of bySeparator) {
+    const subMatches = part.match(globalQtyUnit);
+    if (subMatches && subMatches.length > 1) {
+      for (const sub of part.split(QTY_UNIT_SPLIT_LOOKAHEAD)) {
+        if (sub.trim().length > 0) segments.push(sub.trim());
+      }
+    } else {
+      segments.push(part.trim());
+    }
+  }
+  return segments;
+}
+
 function parseSpokenNumber(text: string): number | null {
   const digitMatch = /\b(\d+(?:\.\d+)?)\b/.exec(text);
   if (digitMatch) return Number(digitMatch[1]);
@@ -160,44 +237,26 @@ export class TestRuleVoiceProvider implements VoiceProviderBundle {
         };
       }
 
-      // Purchase: e.g. "Ravi purchased 10 bags, each costing 200 rupees" or "20 rice bags × ₹300"
-      const qtyUnitMatch =
-        /(\d+(?:\.\d+)?|one|two|three|four|five|ten|twenty)\s+(?:([a-zA-Z]{2,20})\s+)?(bags?|kgs?|litres?|pieces?|boxes?|packets?|dozens?|sacks?|bundles?)/i.exec(
-          t,
-        );
-      const cleanedForPrice = t.replace(/,/g, "");
-      const priceMatch =
-        /(?:at|costing|each|per\s+\w+|×|x|₹|rs\.?)\s*(\d+(?:\.\d+)?)/i.exec(cleanedForPrice) ??
-        /(\d+(?:\.\d+)?)\s*(?:rupees|rs|each)/i.exec(cleanedForPrice);
-      const teluguPrice = parseSpokenNumber(cleanedForPrice.replace(qtyUnitMatch?.[0] ?? "", ""));
-
-      if (qtyUnitMatch) {
-        const rawQty = qtyUnitMatch[1]!.toLowerCase();
-        const qty = ENGLISH_NUMBERS[rawQty] ? String(ENGLISH_NUMBERS[rawQty]) : rawQty;
-        const itemWord = qtyUnitMatch[2]?.trim();
-        const unit = qtyUnitMatch[3]!.toLowerCase().replace(/s$/, "");
-        const priceNum = priceMatch ? Number(priceMatch[1]) : teluguPrice;
-        if (!priceNum || priceNum <= 0) {
+      // Purchase: e.g. "Ravi purchased 10 bags, each costing 200 rupees", "20 rice bags × ₹300",
+      // or multi-item "5 kg sugar 50 and 20 bags rice 1300"
+      const segments = splitPurchaseSegments(t);
+      const items: ExtractedPurchaseItem[] = [];
+      for (const segment of segments) {
+        const extracted = extractPurchaseSegment(segment);
+        if (extracted === "missing_price") {
           return {
             intent: "ambiguous",
             uncertainties: [{ field: "unitPricePaise", reason: "Item unit price is missing or unclear." }],
           };
         }
-        const desc = itemWord
-          ? `${itemWord[0]!.toUpperCase()}${itemWord.slice(1).toLowerCase()} ${unit === "bag" ? "bags" : unit}`
-          : unit === "bag"
-            ? "Rice bags"
-            : "Items";
+        if (extracted) {
+          items.push(extracted);
+        }
+      }
+      if (items.length > 0) {
         return {
           intent: "purchase",
-          items: [
-            {
-              description: desc,
-              quantityDecimal: qty,
-              unit,
-              unitPricePaise: String(Math.round(priceNum * 100)),
-            },
-          ],
+          items,
           uncertainties: [],
         };
       }

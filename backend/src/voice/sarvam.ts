@@ -22,6 +22,7 @@ Return ONLY a valid JSON object matching this exact schema (no markdown, no extr
 }
 Rules:
 - Convert rupee prices/amounts to integer paise strings (e.g. ₹250 -> "25000", ₹3,000 -> "300000").
+- If the speaker mentions multiple items in one utterance (e.g. "5 kg sugar 50 and 20 bags rice 1300"), extract EVERY spoken item as a separate object in the "items" array, each with its own "description", "quantityDecimal", "unit", and "unitPricePaise" — never drop items after the first.
 - Always extract the exact spoken item/product name into "description" (e.g. "Rice", "Sugar", "Wheat", "Urea") — never replace it with a unit name like "bag" if a product was spoken.
 - "unitPricePaise" MUST be the buying price per 1 unit in paise. If the speaker gives only a lump-sum total for multiple units (e.g. "5 bags total 1000"), add an entry to "uncertainties" for "unitPricePaise" asking to confirm the per-unit price.
 - If product name, quantity, or buying price per unit is missing or unclear in a purchase, add an entry to "uncertainties" rather than guessing.

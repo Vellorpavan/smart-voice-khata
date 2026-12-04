@@ -1324,7 +1324,7 @@ function renderVoiceReview() {
   const d = state.activeDraft;
   if (!d) return `<div class="card">No draft selected.</div>`;
   const hasUnclear = (d.uncertainties || []).length > 0;
-  const line = d.payload.kind === "purchase" ? d.payload.lines?.[0] : null;
+  const lines = d.payload.kind === "purchase" ? (d.payload.lines || []) : [];
 
   return `
     <div class="topbar">
@@ -1348,24 +1348,31 @@ function renderVoiceReview() {
 
     <div class="card stack">
       ${
-        d.payload.kind === "purchase" && line
-          ? `
-        <label class="small muted">Item / Product</label>
-        <input id="draft-desc" value="${esc(line.description)}" />
-        <div class="grid-2">
-          <div>
-            <label class="small muted">Quantity</label>
-            <input id="draft-qty" value="${esc(line.quantity)}" />
+        d.payload.kind === "purchase" && lines.length
+          ? lines
+              .map(
+                (line, idx) => `
+        <div class="stack" data-draft-line="${idx}" style="${idx > 0 ? "border-top:1px solid var(--border);padding-top:12px;margin-top:4px;" : ""}">
+          ${lines.length > 1 ? `<div class="small muted" style="font-weight:700;">Item ${idx + 1}</div>` : ""}
+          <label class="small muted">Item / Product</label>
+          <input id="draft-desc-${idx}" value="${esc(line.description)}" />
+          <div class="grid-2">
+            <div>
+              <label class="small muted">Quantity</label>
+              <input id="draft-qty-${idx}" value="${esc(line.quantity)}" />
+            </div>
+            <div>
+              <label class="small muted">Unit</label>
+              <input id="draft-unit-${idx}" value="${esc(line.unit)}" />
+            </div>
           </div>
-          <div>
-            <label class="small muted">Unit</label>
-            <input id="draft-unit" value="${esc(line.unit)}" />
-          </div>
+          <label class="small muted">Buying price per ${esc(line.unit)} (₹)</label>
+          <input id="draft-price-rs-${idx}" value="${esc((Number(line.unitPricePaise) / 100).toString())}" />
+          <div class="muted small">Preview: ${esc(line.quantity)} ${esc(line.unit)} × ₹${esc((Number(line.unitPricePaise) / 100).toString())}${line.lineTotalPaise ? ` = <strong>${formatPaise(line.lineTotalPaise)}</strong>` : ""}</div>
         </div>
-        <label class="small muted">Buying price per ${esc(line.unit)} (₹)</label>
-        <input id="draft-price-rs" value="${esc((Number(line.unitPricePaise) / 100).toString())}" />
-        <div class="muted small">Preview formula: ${esc(line.quantity)} ${esc(line.unit)} × ₹${esc((Number(line.unitPricePaise) / 100).toString())} = <strong>${formatPaise(d.calculatedTotalPaise)}</strong></div>
-      `
+      `,
+              )
+              .join("")
           : `
         <label class="small muted">Payment amount (₹)</label>
         <input id="draft-pay-rs" value="${esc((Number(d.calculatedTotalPaise) / 100).toString())}" />
@@ -1924,14 +1931,12 @@ function bindEvents() {
         payload = {
           kind: "purchase",
           effectiveAt: d.payload.effectiveAt,
-          lines: [
-            {
-              description: document.getElementById("draft-desc").value.trim(),
-              quantity: document.getElementById("draft-qty").value.trim(),
-              unit: document.getElementById("draft-unit").value.trim(),
-              unitPricePaise: rupeesToPaiseStr(document.getElementById("draft-price-rs").value),
-            },
-          ],
+          lines: (d.payload.lines || []).map((_, idx) => ({
+            description: document.getElementById(`draft-desc-${idx}`).value.trim(),
+            quantity: document.getElementById(`draft-qty-${idx}`).value.trim(),
+            unit: document.getElementById(`draft-unit-${idx}`).value.trim(),
+            unitPricePaise: rupeesToPaiseStr(document.getElementById(`draft-price-rs-${idx}`).value),
+          })),
         };
       } else {
         payload = {
